@@ -29,6 +29,7 @@ button:focus-visible{outline:2px solid var(--ac);outline-offset:3px}
 #v{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
 #ov{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
 #ov polygon{fill:rgba(255,107,74,.16);stroke:var(--ac);stroke-width:3;stroke-linejoin:round;transition:fill .2s}
+#ov line{stroke:#fff;stroke-width:3;stroke-dasharray:10 8;stroke-linecap:round}
 #ov.ready polygon{fill:rgba(255,107,74,.32)}
 #flash{position:absolute;inset:0;background:#fff;opacity:0;pointer-events:none}
 #flash.on{animation:fl .22s ease-out}
@@ -37,11 +38,12 @@ button:focus-visible{outline:2px solid var(--ac);outline-offset:3px}
 
 #top{position:absolute;left:0;right:0;top:0;display:flex;gap:8px;align-items:center;flex-wrap:wrap;
   padding:calc(env(safe-area-inset-top) + 10px) 14px 10px;background:linear-gradient(#000a,#0000)}
-.pill{height:38px;padding:0 14px;border-radius:19px;background:var(--bar);border:1px solid var(--line);
+.pill{height:38px;padding:0 12px;border-radius:19px;background:var(--bar);border:1px solid var(--line);
   display:inline-flex;align-items:center;gap:6px;font-size:14px;font-weight:600;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
 .pill[aria-pressed=true]{background:#fff;color:#000;border-color:#fff}
 .pill svg{width:18px;height:18px}
 #res{margin-left:auto;font-size:12px;opacity:.7;font-variant-numeric:tabular-nums}
+@media(max-width:420px){#res{display:none}.pill{font-size:13.5px}#torchBtn .lbl{display:none}}
 #status{position:absolute;left:50%;top:calc(env(safe-area-inset-top) + 60px);transform:translateX(-50%);
   font-size:13px;padding:5px 12px;border-radius:14px;background:var(--bar);white-space:nowrap}
 
@@ -124,14 +126,16 @@ button:focus-visible{outline:2px solid var(--ac);outline-offset:3px}
 <main id="cam">
   <section id="stage">
     <video id="v" autoplay playsinline muted></video>
-    <svg id="ov" class="hide"><polygon points=""/></svg>
+    <svg id="ov" class="hide"><polygon points=""/><line class="hide"/></svg>
     <div id="flash"></div>
     <div id="top">
       <button class="pill scanOnly" id="autoBtn" aria-pressed="true" title="문서가 멈추면 자동으로 찍기">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l3 2M9 2h6"/></svg>자동</button>
       <button class="pill scanOnly" id="filterBtn" title="스캔 보정 방식">깨끗하게</button>
+      <button class="pill scanOnly" id="bookBtn" aria-pressed="false" title="펼친 책을 왼쪽·오른쪽 쪽으로 나눠 저장">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 6c-2-1.5-5-2-9-2v14c4 0 7 .5 9 2 2-1.5 5-2 9-2V4c-4 0-7 .5-9 2zM12 6v14"/></svg>펼친 책</button>
       <button class="pill hide" id="torchBtn" aria-pressed="false" title="손전등">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M13 2L5 14h6l-1 8 8-12h-6z"/></svg>조명</button>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M13 2L5 14h6l-1 8 8-12h-6z"/></svg><span class="lbl">조명</span></button>
       <span id="res"></span>
     </div>
     <div id="status">무음 촬영</div>
@@ -210,6 +214,7 @@ button:focus-visible{outline:2px solid var(--ac);outline-offset:3px}
   <footer class="foot">
     <button id="eAuto"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4"/><path d="M9 12l2 2 4-4"/></svg>자동 맞춤</button>
     <button id="eFull"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/></svg>전체</button>
+    <button id="eSplit"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 6c-2-1.5-5-2-9-2v14c4 0 7 .5 9 2 2-1.5 5-2 9-2V4c-4 0-7 .5-9 2zM12 6v14"/></svg>두 쪽 나누기</button>
     <button id="eRot"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 12a8 8 0 1 1-3-6.2M20 4v5h-5"/></svg><span id="eRotL">회전</span></button>
   </footer>
 </section>
@@ -265,10 +270,11 @@ function stamp(d){
   return d.getFullYear() + p(d.getMonth()+1) + p(d.getDate()) + '-' + p(d.getHours()) + p(d.getMinutes()) + p(d.getSeconds());
 }
 function wrap(rec){
-  const name = 'quietcam-' + stamp(new Date(rec.id)) + '-' + String(rec.id % 1000).padStart(3, '0') + '.jpg';
+  const name = 'quietcam-' + stamp(new Date(Math.floor(rec.id))) + '-' + String(Math.round(rec.id * 100) % 100000).padStart(5, '0') + '.jpg';
   return { ...rec, url: URL.createObjectURL(rec.blob), file: new File([rec.blob], name, { type: 'image/jpeg' }) };
 }
-const toRow = p => ({ id: p.id, blob: p.blob, src: p.src, quad: p.quad, filter: p.filter, rot: p.rot, w: p.w, h: p.h });
+const toRow = p => ({ id: p.id, blob: p.blob, src: p.src, quad: p.quad, filter: p.filter, rot: p.rot, w: p.w, h: p.h, part: p.part });
+const PARTS = { L: '왼쪽', R: '오른쪽', T: '위쪽', B: '아래쪽' };
 async function loadPhotos(){
   try {
     const all = await idb('readonly', s => s.getAll());
@@ -285,7 +291,9 @@ async function savePhoto(rec){
   try { await idb('readwrite', s => s.put(toRow(p))) } catch(e){ toast('저장 공간이 부족해 이 사진은 앱을 닫으면 사라져요') }
   return p;
 }
-function newId(){ let id = Date.now(); while (photos.some(p => p.id === id)) id++; return id }
+// 처리 중인 사진과도 겹치지 않게 항상 커지는 번호
+let lastId = 0;
+function newId(){ let id = Math.max(Date.now(), lastId + 1); while (photos.some(p => p.id === id)) id++; lastId = id; return id }
 async function removePhotos(ids){
   for (const id of ids){
     const i = photos.findIndex(p => p.id === id);
@@ -372,7 +380,7 @@ function clean(d, W, H, mode){
   const lum = new Float32Array(nb);
   for (let k = 0; k < nb; k++) lum[k] = (bg[k*3]*77 + bg[k*3+1]*150 + bg[k*3+2]*29) / 256;
   const sorted = Float32Array.from(lum).sort(), paper = sorted[(nb * .9) | 0] || 255;
-  const floor = Math.max(24, paper * .5);
+  const floor = Math.max(24, paper * .35);
   for (let k = 0; k < nb * 3; k++) if (bg[k] < floor) bg[k] = floor;
   // 3) 픽셀마다 배경으로 나누기
   const lut = new Uint8ClampedArray(1101);
@@ -406,20 +414,20 @@ function clean(d, W, H, mode){
 }
 
 // 원본 + 사각형 + 보정 → 결과 JPEG
-async function render(rec, cv){
-  let own = false;
-  if (!cv){
-    const im = await loadImg(rec.src);
-    cv = document.createElement('canvas');
-    cv.width = im.naturalWidth; cv.height = im.naturalHeight;
-    cv.getContext('2d').drawImage(im, 0, 0);
-    own = true;
-  }
-  const sw = cv.width, sh = cv.height;
-  const sd = cv.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, sw, sh);
-  if (own) freeCanvas(cv);
+const pixelsOf = cv => cv.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, cv.width, cv.height);
+async function readPixels(blob){
+  const im = await loadImg(blob), cv = document.createElement('canvas');
+  cv.width = im.naturalWidth; cv.height = im.naturalHeight;
+  cv.getContext('2d').drawImage(im, 0, 0);
+  const d = pixelsOf(cv); freeCanvas(cv);
+  return d;
+}
+// sd: 원본 픽셀(ImageData). 없으면 rec.src에서 읽음. 두 쪽을 만들 때는 한 번 읽어 같이 씀
+async function render(rec, sd){
+  if (!sd) sd = await readPixels(rec.src);
+  const sw = sd.width, sh = sd.height;
   let out, W, H;
-  if (isFull(rec.quad)){ out = sd; W = sw; H = sh }
+  if (isFull(rec.quad)){ out = new ImageData(new Uint8ClampedArray(sd.data), sw, sh); W = sw; H = sh }
   else {
     const q = rec.quad.map(([x, y]) => [x * sw, y * sh]);
     W = Math.max(dist(q[0], q[1]), dist(q[3], q[2]));
@@ -474,7 +482,7 @@ function orderQuad(q){
   let s = 0; for (let i = 1; i < 4; i++) if (q[i][0] + q[i][1] < q[s][0] + q[s][1]) s = i;
   return q.slice(s).concat(q.slice(0, s));
 }
-function findQuad(px, w, h){
+function findQuad(px, w, h, book){
   const n = w * h, g = new Uint8Array(n), b = new Uint8Array(n);
   for (let i = 0, j = 0; i < n; i++, j += 4) g[i] = (px[j]*77 + px[j+1]*150 + px[j+2]*29) >> 8;
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++){
@@ -499,7 +507,7 @@ function findQuad(px, w, h){
   if (gap < 30) return { q: null, gray: b, w, h };
   // 가장 큰 밝은 덩어리
   const lab = new Int32Array(n), st = new Int32Array(n);
-  let L = 0, bestL = 0, bestS = 0;
+  let L = 0, bestL = 0, bestS = 0, secL = -1, secS = 0;
   for (let i = 0; i < n; i++){
     if (b[i] <= t || lab[i]) continue;
     L++; let sp = 0, s = 0; st[sp++] = i; lab[i] = L;
@@ -511,13 +519,16 @@ function findQuad(px, w, h){
       if (k >= w && b[k-w] > t && !lab[k-w]){ lab[k-w] = L; st[sp++] = k-w }
       if (k < n-w && b[k+w] > t && !lab[k+w]){ lab[k+w] = L; st[sp++] = k+w }
     }
-    if (s > bestS){ bestS = s; bestL = L }
+    if (s > bestS){ secS = bestS; secL = bestL; bestS = s; bestL = L }
+    else if (s > secS){ secS = s; secL = L }
   }
   if (bestS < n * .08) return { q: null, gray: b, w, h };
+  // 펼친 책: 가운데 그림자 때문에 두 쪽이 따로 잡히면 합침
+  if (!book || secS < bestS * .35) secL = -1;
   const pts = [];
   for (let y = 0; y < h; y++){
     let l = -1, r = -1;
-    for (let x = 0; x < w; x++) if (lab[y*w + x] === bestL){ if (l < 0) l = x; r = x }
+    for (let x = 0; x < w; x++){ const k = lab[y*w + x]; if (k === bestL || k === secL){ if (l < 0) l = x; r = x } }
     if (l > -1){ pts.push([l, y], [r + 1, y], [l, y + 1], [r + 1, y + 1]) }
   }
   let H = hull(pts);
@@ -550,12 +561,50 @@ function signature(gray, w, h, q){
 }
 const sigDiff = (a, b) => { let s = 0; for (let i = 0; i < a.length; i++) s += Math.abs(a[i] - b[i]); return s / a.length };
 
+/* ----- 펼친 책: 가운데 접힌 곳(책등) 찾기 ----- */
+// 사각형 q 안의 (u,v) 위치 (펴진 좌표 → 원래 좌표)
+function quadPt(q, u, v){
+  const { a, b, c, d, e, f, g, h } = coef(q), z = g*u + h*v + 1;
+  return [(a*u + b*v + c) / z, (d*u + e*v + f) / z];
+}
+// 펴진 모양이 가로로 길면 좌우로, 세로로 길면 위아래로 나눔
+function findSpine(gray, w, h, q){
+  const P = q.map(([x, y]) => [x * w, y * h]);
+  const along = Math.max(dist(P[0], P[1]), dist(P[3], P[2])) >= Math.max(dist(P[0], P[3]), dist(P[1], P[2])) ? 'x' : 'y';
+  const N = 120, M = 41, prof = new Float32Array(N), col = new Float32Array(M);
+  const { a, b, c, d, e, f, g, h: hh } = coef(P);
+  for (let i = 0; i < N; i++){
+    const t = (i + .5) / N;
+    for (let j = 0; j < M; j++){
+      const s = .1 + .8 * j / (M - 1), u = along === 'x' ? t : s, v = along === 'x' ? s : t, z = g*u + hh*v + 1;
+      const x = Math.min(w - 1, Math.max(0, (a*u + b*v + c) / z)) | 0, y = Math.min(h - 1, Math.max(0, (d*u + e*v + f) / z)) | 0;
+      col[j] = gray[y*w + x];
+    }
+    prof[i] = col.sort()[M >> 1]; // 중앙값: 글씨는 무시하고 그림자만 봄
+  }
+  const sm = Float32Array.from(prof, (_, i) => { let s = 0, n = 0; for (let k = i - 2; k <= i + 2; k++) if (k >= 0 && k < N){ s += prof[k]; n++ } return s / n });
+  let lo = 1e9, at = N >> 1, mean = 0, cnt = 0;
+  for (let i = Math.round(N * .3); i < Math.round(N * .7); i++){ mean += sm[i]; cnt++ }
+  mean /= cnt;
+  for (let i = Math.round(N * .4); i < Math.round(N * .6); i++) if (sm[i] < lo){ lo = sm[i]; at = i }
+  return { along, s: mean - lo > 5 ? (at + .5) / N : .5 };
+}
+function splitQuad(q, sp){
+  if (sp.along === 'x'){
+    const A = quadPt(q, sp.s, 0), B = quadPt(q, sp.s, 1);
+    return [[q[0], A, B, q[3]], [A, q[1], q[2], B]];
+  }
+  const A = quadPt(q, 0, sp.s), B = quadPt(q, 1, sp.s);
+  return [[q[0], q[1], B, A], [A, B, q[2], q[3]]];
+}
+
 /* ================= camera ================= */
 let stream = null, track = null, zooms = [1], zi = 0, torch = false;
 let mode = store.get('mode') || (store.get('doc') === '1' ? 'scan' : 'photo');
 let autoOn = store.get('auto') !== '0';
 let scanFilter = FILTERS[store.get('sf')] ? store.get('sf') : 'color';
-const torchBtn = $('#torchBtn'), zoomBtn = $('#zoom'), autoBtn = $('#autoBtn'), filterBtn = $('#filterBtn');
+let bookOn = store.get('book') === '1';
+const torchBtn = $('#torchBtn'), zoomBtn = $('#zoom'), autoBtn = $('#autoBtn'), filterBtn = $('#filterBtn'), bookBtn = $('#bookBtn');
 
 function stopCam(){
   if (stream) stream.getTracks().forEach(t => t.stop());
@@ -628,19 +677,20 @@ function setMode(m){
 }
 function setAuto(on){ autoOn = on; autoBtn.setAttribute('aria-pressed', on); store.set('auto', on ? '1' : '0'); det.stable = 0; setRing(0) }
 function setScanFilter(f){ scanFilter = f; filterBtn.textContent = FILTERS[f]; store.set('sf', f) }
+function setBook(on){ bookOn = on; bookBtn.setAttribute('aria-pressed', on); store.set('book', on ? '1' : '0'); det.spine = null; det.stable = 0; drawOverlay() }
 let lastStatus = '';
 function setStatus(t){ if (t !== lastStatus){ lastStatus = t; $('#status').textContent = t } }
 function setRing(p){ $('#ring circle').style.strokeDashoffset = String(283 * (1 - p)) }
 
 /* ----- 실시간 문서 찾기 + 자동 촬영 ----- */
 const dc = document.createElement('canvas'), dctx = dc.getContext('2d', { willReadFrequently: true });
-const det = { cur: null, raw: null, sig: null, gray: null, stable: 0, t: 0, lost: 0, lastSig: null, timer: 0 };
+const det = { cur: null, raw: null, sig: null, gray: null, spine: null, stable: 0, t: 0, lost: 0, lastSig: null, timer: 0 };
 const sheetsOpen = () => !$('#gallery').classList.contains('hide') || !$('#viewer').classList.contains('hide') || !$('#editor').classList.contains('hide');
-function detectOn(src, sw, sh, L){
+function detectOn(src, sw, sh, L, book = bookOn){
   const s = L / Math.max(sw, sh), w = Math.max(8, Math.round(sw * s)), h = Math.max(8, Math.round(sh * s));
   if (dc.width !== w || dc.height !== h){ dc.width = w; dc.height = h }
   dctx.drawImage(src, 0, 0, w, h);
-  return findQuad(dctx.getImageData(0, 0, w, h).data, w, h);
+  return findQuad(dctx.getImageData(0, 0, w, h).data, w, h, book);
 }
 function loop(){
   clearTimeout(det.timer);
@@ -660,17 +710,22 @@ function loop(){
     // 테두리도, 안의 내용(손·페이지 넘김)도 그대로여야 '멈춤'
     const still = move < .015 && (!prev || sigDiff(det.sig, prev) < 4);
     det.stable = still ? det.stable + dt : 0;
-  } else if (++det.lost > 3){ det.cur = det.raw = det.sig = null; det.stable = 0 }
+    if (bookOn){
+      const sp = findSpine(r.gray, r.w, r.h, det.cur);
+      det.spine = det.spine && det.spine.along === sp.along ? { along: sp.along, s: det.spine.s * .6 + sp.s * .4 } : sp;
+    }
+  } else if (++det.lost > 3){ det.cur = det.raw = det.sig = det.spine = null; det.stable = 0 }
   drawOverlay();
 
   const fresh = det.sig && (!det.lastSig || sigDiff(det.sig, det.lastSig) > 9);
   if (!fresh) det.stable = 0;
-  if (!det.cur){ setStatus('무음 스캔 · 문서를 화면에 맞춰 주세요'); setRing(0) }
-  else if (!autoOn){ setStatus('문서를 찾았어요 · 셔터를 누르세요'); setRing(0) }
-  else if (!fresh){ setStatus('찍었어요 · 다음 장을 놓아 주세요'); setRing(0) }
+  const what = bookOn ? '펼친 책을' : '문서를';
+  if (!det.cur){ setStatus(`무음 스캔 · ${what} 화면에 맞춰 주세요`); setRing(0) }
+  else if (!autoOn){ setStatus(`${what} 찾았어요 · 셔터를 누르세요`); setRing(0) }
+  else if (!fresh){ setStatus(bookOn ? '찍었어요 · 다음 장을 넘겨 주세요' : '찍었어요 · 다음 장을 놓아 주세요'); setRing(0) }
   else {
     const p = Math.min(1, det.stable / 1000);
-    setStatus(p > 0 ? '그대로 멈춰 주세요…' : '문서를 찾았어요 · 흔들리지 않게');
+    setStatus(p > 0 ? '그대로 멈춰 주세요…' : `${what} 찾았어요 · 흔들리지 않게`);
     setRing(p);
     if (p >= 1 && busy < 2){ det.stable = 0; setRing(0); scanCapture() }
   }
@@ -682,7 +737,16 @@ function drawOverlay(){
   const W = ov.clientWidth || ov.parentNode.clientWidth, H = ov.clientHeight || ov.parentNode.clientHeight;
   const vw = video.videoWidth, vh = video.videoHeight, s = Math.min(W / vw, H / vh);
   const ox = (W - vw * s) / 2, oy = (H - vh * s) / 2;
-  ov.querySelector('polygon').setAttribute('points', det.cur.map(([x, y]) => `${(ox + x * vw * s).toFixed(1)},${(oy + y * vh * s).toFixed(1)}`).join(' '));
+  const px = ([x, y]) => [(ox + x * vw * s).toFixed(1), (oy + y * vh * s).toFixed(1)];
+  ov.querySelector('polygon').setAttribute('points', det.cur.map(p => px(p).join(',')).join(' '));
+  const ln = ov.querySelector('line');
+  if (bookOn && det.spine){
+    const { along, s: t } = det.spine;
+    const a = px(along === 'x' ? quadPt(det.cur, t, 0) : quadPt(det.cur, 0, t));
+    const b = px(along === 'x' ? quadPt(det.cur, t, 1) : quadPt(det.cur, 1, t));
+    ln.setAttribute('x1', a[0]); ln.setAttribute('y1', a[1]); ln.setAttribute('x2', b[0]); ln.setAttribute('y2', b[1]);
+    ln.classList.remove('hide');
+  } else ln.classList.add('hide');
   ov.classList.remove('hide');
 }
 
@@ -710,18 +774,26 @@ function capture(){
 function scanCapture(){
   if (busy > 2) return toast('처리 중이에요. 잠깐만요');
   const c = grabFrame(); if (!c) return;
-  const quad = det.cur ? det.cur.map(p => p.slice()) : FULL.map(p => p.slice());
+  const found = !!det.cur;
+  const quad = found ? det.cur.map(p => p.slice()) : FULL.map(p => p.slice());
+  // 펼친 책이면 가운데에서 두 쪽으로 (테두리를 못 찾으면 화면 전체 기준)
+  const spine = !bookOn ? null : found && det.spine ? { ...det.spine } : det.gray ? findSpine(det.gray.gray, det.gray.w, det.gray.h, quad) : { along: 'x', s: .5 };
   if (det.sig) det.lastSig = det.sig;
   work(1);
-  const id = newId() + busy;
+  const ids = spine ? [newId(), newId()] : [newId()];
   chain = chain.then(async () => {
     await sleep(30);
     const src = await toBlob(c, 'image/jpeg', .9);
-    const rec = { id, src, quad, filter: scanFilter, rot: 0 };
-    rec.blob = await render(rec, c);
+    const sd = pixelsOf(c);
     freeCanvas(c);
-    await savePhoto(rec);
-    if (!det.cur || isFull(quad)) toast('문서 테두리를 못 찾아 전체를 저장했어요');
+    const halves = spine ? splitQuad(quad, spine) : [quad];
+    for (let i = 0; i < halves.length; i++){
+      const rec = { id: ids[i], src, quad: halves[i], filter: scanFilter, rot: 0 };
+      if (spine) rec.part = spine.along === 'x' ? 'LR'[i] : 'TB'[i];
+      rec.blob = await render(rec, sd);
+      await savePhoto(rec);
+    }
+    if (!found) toast(spine ? '테두리를 못 찾아 화면 전체를 두 쪽으로 나눴어요' : '문서 테두리를 못 찾아 전체를 저장했어요');
   }).catch(() => { freeCanvas(c); toast('스캔을 처리하지 못했어요') }).finally(() => work(-1));
 }
 function blink(){
@@ -804,7 +876,7 @@ function renderGrid(){
   $('#gShare').disabled = $('#gDel').disabled = $('#gPdf').disabled = !sel.size;
   $('#gAll span').textContent = sel.size === photos.length && photos.length ? '선택 해제' : '전체 선택';
   grid.innerHTML = photos.map((p, i) =>
-    `<button data-i="${i}" class="${sel.has(p.id) ? 'sel' : ''}" aria-label="사진 ${i + 1}" style="background-image:url('${p.url}')">${p.src ? '<em>스캔</em>' : ''}${selecting ? '<span></span>' : ''}</button>`
+    `<button data-i="${i}" class="${sel.has(p.id) ? 'sel' : ''}" aria-label="사진 ${i + 1}" style="background-image:url('${p.url}')">${p.src ? `<em>${p.part ? PARTS[p.part] : '스캔'}</em>` : ''}${selecting ? '<span></span>' : ''}</button>`
   ).join('');
 }
 grid.addEventListener('click', e => {
@@ -932,6 +1004,31 @@ function moveCorner(pt){
 document.querySelectorAll('#eFilters button').forEach(b => b.onclick = () => { ed.filter = b.dataset.f; paintEd() });
 $('#eRot').onclick = () => { ed.rot = (ed.rot + 1) % 4; paintEd() };
 $('#eFull').onclick = () => { ed.quad = FULL.map(p => p.slice()); drawEd() };
+// 지금 맞춘 영역을 책등에서 두 쪽으로 나눠, 이 사진 대신 두 장으로 저장
+$('#eSplit').onclick = async () => {
+  const p = ed.p; if (!p || !eImg.naturalWidth) return;
+  const r = detectOn(eImg, eImg.naturalWidth, eImg.naturalHeight, 320, true);
+  // 한 쪽만 잡혀 있던 사진이면, 두 쪽을 다 감싸는 더 넓은 영역으로 바꿈
+  if (r.q && polyArea(r.q) > polyArea(ed.quad) * 1.3) ed.quad = r.q;
+  const spine = findSpine(r.gray, r.w, r.h, ed.quad);
+  // 바로 뒤에 올 번호: 다음 사진과 겹치지 않게 사이 값
+  const next = photos.filter(x => x.id > p.id).reduce((m, x) => Math.min(m, x.id), p.id + 1);
+  const id2 = p.id + (next - p.id) / 2;
+  busyOn('두 쪽으로 나누는 중…');
+  await sleep(30);
+  try {
+    const src = p.src || p.blob, sd = await readPixels(src);
+    const halves = splitQuad(ed.quad, spine), ids = [p.id, id2];
+    for (let i = 0; i < 2; i++){
+      const rec = { id: ids[i], src, quad: halves[i], filter: ed.filter, rot: ed.rot, part: spine.along === 'x' ? 'LR'[i] : 'TB'[i] };
+      rec.blob = await render(rec, sd);
+      await savePhoto(rec);
+    }
+    busyOff(); closeEditor();
+    if (!viewer.classList.contains('hide')) openViewer(Math.max(0, photos.findIndex(x => x.id === p.id)));
+    toast(spine.along === 'x' ? '왼쪽·오른쪽 두 장으로 나눴어요' : '위·아래 두 장으로 나눴어요');
+  } catch(e){ busyOff(); toast('나누지 못했어요') }
+};
 $('#eAuto').onclick = () => {
   if (!eImg.naturalWidth) return;
   const r = detectOn(eImg, eImg.naturalWidth, eImg.naturalHeight, 320);
@@ -943,7 +1040,7 @@ $('#eDone').onclick = async () => {
   busyOn('보정하는 중…');
   await sleep(30);
   try {
-    const rec = { id: p.id, src: p.src || p.blob, quad: ed.quad, filter: ed.filter, rot: ed.rot };
+    const rec = { id: p.id, src: p.src || p.blob, quad: ed.quad, filter: ed.filter, rot: ed.rot, part: p.part };
     rec.blob = await render(rec);
     await savePhoto(rec);
     busyOff(); closeEditor();
@@ -963,6 +1060,7 @@ shutter.onclick = shoot;
 $('#thumb').onclick = openGallery;
 $('#startBtn').onclick = startCam;
 document.querySelectorAll('#modes button').forEach(b => b.onclick = () => setMode(b.dataset.m));
+bookBtn.onclick = () => { setBook(!bookOn); toast(bookOn ? '펼친 책: 한 번 찍으면 두 쪽으로 나눠 저장해요' : '한 장씩 저장해요') };
 autoBtn.onclick = () => { setAuto(!autoOn); toast(autoOn ? '자동: 문서가 멈추면 알아서 찍어요' : '자동 끔: 셔터를 눌러 찍어요') };
 filterBtn.onclick = () => {
   const k = Object.keys(FILTERS), f = k[(k.indexOf(scanFilter) + 1) % k.length];
@@ -995,7 +1093,7 @@ if (ios && !standalone && store.get('tip') !== 'x') $('#tip').classList.remove('
 $('#tipX').onclick = () => { $('#tip').classList.add('hide'); store.set('tip', 'x') };
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
 
-setMode(mode); setAuto(autoOn); setScanFilter(scanFilter);
+setMode(mode); setAuto(autoOn); setScanFilter(scanFilter); setBook(bookOn);
 loadPhotos();
 startCam();
 }
