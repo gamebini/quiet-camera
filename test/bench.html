@@ -28,6 +28,7 @@ function seedRand(a){ rnd = () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math
 const R = (a, b) => a + (b - a) * rnd();
 const pick = arr => arr[Math.floor(rnd() * arr.length)];
 const W = 960, H = 1280;
+const Q = new URLSearchParams(location.search), HARD = Q.has('hard') ? +Q.get('hard') || .7 : 0;
 
 /* ---------- 배경 ---------- */
 const BG = {
@@ -176,11 +177,38 @@ async function scene(kind){
   const x = c.getContext('2d');
   BG[kind](x);
   const q = randQuad();
+  const flags = [];
+  const hard = HARD > 0 ? rnd() < HARD : false;
+  // 진한 경계선 방해물 1: 책상 끝 (종이와 안 겹치는 곧은 선 너머가 어두움)
+  if (hard && rnd() < .5){
+    const ang = R(0, 6.28), nx = Math.cos(ang), ny = Math.sin(ang);
+    const far = Math.max(...q.map(p => p[0]*nx + p[1]*ny)) + R(20, 160);
+    x.save(); x.beginPath();
+    const ox = nx * far, oy = ny * far, tx = -ny * 3000, ty = nx * 3000;
+    x.moveTo(ox + tx, oy + ty); x.lineTo(ox - tx, oy - ty); x.lineTo(ox - tx + nx*3000, oy - ty + ny*3000); x.lineTo(ox + tx + nx*3000, oy + ty + ny*3000); x.closePath();
+    x.fillStyle = `rgb(${R(10, 70)},${R(10, 60)},${R(10, 60)})`; x.fill(); x.restore();
+    flags.push('책상끝');
+  }
+  // 방해물 2: 종이 밑에 더 큰 어두운 매트/노트/태블릿
+  if (hard && rnd() < .6){
+    const cx = q.reduce((s, p) => s + p[0], 0) / 4, cy = q.reduce((s, p) => s + p[1], 0) / 4, sc = R(1.12, 1.45), ra = R(-.15, .15);
+    const m = q.map(([px, py]) => { const dx = (px - cx) * sc + R(-25, 25), dy = (py - cy) * sc + R(-25, 25); return [cx + dx*Math.cos(ra) - dy*Math.sin(ra), cy + dx*Math.sin(ra) + dy*Math.cos(ra)] });
+    x.fillStyle = pick(['#1b1b1f', '#20304a', '#3b2a22', '#2f4d3a', '#5a1f24', `hsl(${R(0, 360)},45%,${R(15, 40)}%)`]);
+    x.beginPath(); m.forEach((p, i) => x[i ? 'lineTo' : 'moveTo'](...p)); x.closePath(); x.fill();
+    if (rnd() < .4){ x.strokeStyle = 'rgba(255,255,255,.35)'; x.lineWidth = 4; x.stroke() }
+    flags.push('매트');
+  }
   // 종이 그림자 (살짝 떠 있음)
   x.save(); x.filter = 'blur(6px)'; x.fillStyle = 'rgba(0,0,0,.25)'; x.beginPath(); q.forEach((p, i) => x[i ? 'lineTo' : 'moveTo'](p[0] + 4, p[1] + 6)); x.fill(); x.restore();
   drawWarp(x, paperTex(), q);
-  const flags = [];
   if (rnd() < .25){ hand(x, q); flags.push('손') }
+  // 방해물 3: 선명한 그림자 (팔·폰 그림자)
+  if (hard && rnd() < .35){
+    x.save(); x.globalCompositeOperation = 'multiply'; x.fillStyle = `rgba(0,0,0,${R(.3, .5)})`;
+    const a = [R(0, W), R(0, H)], ang = R(0, 6.28), L = 2000, wd = R(120, 300);
+    x.translate(...a); x.rotate(ang); x.fillRect(0, -wd/2, L, wd); x.restore();
+    flags.push('선명그림자');
+  }
   if (rnd() < .4){ // 그림자
     x.save(); x.globalCompositeOperation = 'multiply'; x.filter = `blur(${R(20, 60)}px)`;
     x.fillStyle = `rgba(0,0,0,${R(.25, .5)})`; x.beginPath(); x.ellipse(R(0, W), R(0, H), R(150, 450), R(150, 450), R(0, 3), 0, 7); x.fill(); x.restore();
@@ -238,12 +266,12 @@ function draw(sc, r1, r2){
 }
 
 async function run(){
-  const N = +document.getElementById('n').value || 20;
+  const N = +(Q.get('n')) || +document.getElementById('n').value || 20;
   seedRand(+(new URLSearchParams(location.search).get('seed')) || +document.getElementById('seed').value || 7);
   const out = document.getElementById('out'), gal = document.getElementById('gal');
   gal.innerHTML = '';
   const kinds = Object.keys(BG), rows = {}, all = { v1: [], v2: [], t1: 0, t2: 0, e2: [], e2r: [] };
-  const fails = [];
+  const fails = [], byFlag = {};
   for (const k of kinds) rows[k] = { v1: 0, v2: 0, v2r: 0, n: 0, iou1: 0, iou2: 0, w1: 0, w2: 0 };
   let done = 0;
   for (const k of kinds) for (let i = 0; i < N; i++){
@@ -264,6 +292,7 @@ async function run(){
     if (i2 < .9 && r2r) row.w2++;
     if (iou(r2, sc.gt) >= .9) row.v2++;
     if (i2 >= .9) row.v2r++;
+    for (const f of sc.flags.length ? sc.flags : ['없음']){ const b2 = byFlag[f] || (byFlag[f] = { n: 0, v1: 0, v2: 0 }); b2.n++; if (i1 >= .9) b2.v1++; if (i2 >= .9) b2.v2++ }
     if (i2 >= .9){ all.e2.push(cornerErr(r2, sc.gt)); all.e2r.push(cornerErr(r2r, sc.gt)) }
     if (i2 < .9 && fails.length < 40){
       // 진단: 정답 네모의 점수, 후보 중 정답에 가장 가까운 것
@@ -278,7 +307,7 @@ async function run(){
         const ns = T.score(nq, S, {}), qk = T.quickEdge(nq, S);
         nInfo = { rank: ranked.findIndex(c => c.q === nq), of: ranked.length, quick: [+qk.e.toFixed(2), +qk.m.toFixed(2)], s: ns ? +ns.total.toFixed(2) : 'rejected', c: ns ? +ns.contrast.toFixed(2) : null };
       }
-      fails.push({ sc, r1, r2: r2r, i2, dbg: r2o.debug, best: r2o.best, gt: gs && { total: +gs.total.toFixed(2), edge: +gs.edge.toFixed(2), eMin: +gs.eMin.toFixed(2), contrast: +gs.contrast.toFixed(2) }, nearCand: +near.toFixed(2), nInfo });
+      fails.push({ sc, r1, r2: r2r, i2, dbg: r2o.debug, best: r2o.best, gt: gs && { total: +gs.total.toFixed(2), edge: +gs.edge.toFixed(2), eMin: +gs.eMin.toFixed(2), contrast: +gs.contrast.toFixed(2), paper: +gs.paper.toFixed(2), bs: gs.brightSides, cMin: +gs.cMin.toFixed(1) }, nearCand: +near.toFixed(2), nInfo });
     }
     if (++done % 5 === 0){ out.textContent = `실행 중… ${done}/${kinds.length * N}`; await new Promise(r => setTimeout(r)) }
   }
@@ -293,9 +322,10 @@ async function run(){
   html += `<tr><th>전체</th><th>${tot.n}</th><th>${pct(tot.v1, tot.n)}</th><th>${pct(tot.v2, tot.n)}</th><th>${pct(tot.v2r, tot.n)}</th><th>${tot.w1}</th><th>${tot.w2}</th><th></th><th></th></tr></table><p>틀림 = 네모를 냈지만 정답과 다름(잘못 자름). 못 찾음은 틀림에 안 셈.</p>`;
   html += `<p>성공 = 정답과 겹침(IoU) 0.9 이상. 프레임당 시간: v1 ${(all.t1 / tot.n).toFixed(1)}ms · v2 ${(all.t2 / tot.n).toFixed(1)}ms (이 PC 기준).<br>
   성공한 장면의 모서리 오차(화면 대각선 대비): 다듬기 전 ${avg(all.e2)}% → 고해상도 다듬기 후 ${avg(all.e2r)}%</p>`;
+  html += '<table><tr><th>조건</th><th>장면</th><th>v1</th><th>v2</th></tr>' + Object.entries(byFlag).map(([k, b2]) => `<tr><td>${k}</td><td>${b2.n}</td><td>${pct(b2.v1, b2.n)}</td><td>${pct(b2.v2, b2.n)}</td></tr>`).join('') + '</table>';
   out.innerHTML = html;
-  window.__bench = { rows, tot, e2: avg(all.e2), e2r: avg(all.e2r), t1: all.t1 / tot.n, t2: all.t2 / tot.n,
-    fails: fails.map(f => ({ kind: f.sc.kind, flags: f.sc.flags.join(','), iou: +f.i2.toFixed(2), dbg: f.dbg, gt: f.gt, near: f.nearCand, nInfo: f.nInfo, best: f.best && { total: +f.best.total.toFixed(2), edge: +f.best.edge.toFixed(2), eMin: +f.best.eMin.toFixed(2), contrast: +f.best.contrast.toFixed(2), area: +f.best.area.toFixed(2) } })) };
+  window.__bench = { rows, tot, byFlag, e2: avg(all.e2), e2r: avg(all.e2r), t1: all.t1 / tot.n, t2: all.t2 / tot.n,
+    fails: fails.map(f => ({ kind: f.sc.kind, flags: f.sc.flags.join(','), iou: +f.i2.toFixed(2), dbg: f.dbg, gt: f.gt, near: f.nearCand, nInfo: f.nInfo, best: f.best && { total: +f.best.total.toFixed(2), edge: +f.best.edge.toFixed(2), eMin: +f.best.eMin.toFixed(2), contrast: +f.best.contrast.toFixed(2), area: +f.best.area.toFixed(2), paper: +(f.best.paper||0).toFixed(2), bs: f.best.brightSides, cMin: +(f.best.cMin||0).toFixed(1) } })) };
   for (const f of fails){
     const fig = document.createElement('figure');
     fig.appendChild(draw(f.sc, f.r1, f.r2));

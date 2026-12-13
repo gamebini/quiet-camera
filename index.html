@@ -581,7 +581,7 @@ function setMode(m){
   document.querySelectorAll('.scanOnly').forEach(b => b.classList.toggle('hide', m !== 'scan'));
   shutter.classList.toggle('scan', m === 'scan');
   shutter.setAttribute('aria-label', m === 'scan' ? '스캔' : '촬영');
-  det.cur = null; det.stable = 0; drawOverlay(); setRing(0);
+  det.cur = det.show = null; det.stable = 0; drawOverlay(); setRing(0);
   setStatus(m === 'scan' ? '무음 스캔 · 문서를 화면에 맞춰 주세요' : '무음 촬영');
 }
 function setAuto(on){ autoOn = on; autoBtn.setAttribute('aria-pressed', on); store.set('auto', on ? '1' : '0'); det.stable = 0; setRing(0) }
@@ -593,7 +593,14 @@ function setRing(p){ $('#ring circle').style.strokeDashoffset = String(283 * (1 
 
 /* ----- 실시간 문서 찾기 + 자동 촬영 ----- */
 const dc = document.createElement('canvas'), dctx = dc.getContext('2d', { willReadFrequently: true });
-const det = { cur: null, raw: null, sig: null, gray: null, spine: null, stable: 0, t: 0, lost: 0, lastSig: null, timer: 0 };
+const det = { cur: null, raw: null, sig: null, gray: null, spine: null, stable: 0, t: 0, lost: 0, lastSig: null, raf: 0, show: null, waiting: false, sent: 0, seq: 0, gap: 0, lastMain: 0 };
+// 문서 찾기는 별도 스레드(Web Worker)에서: 화면은 매 프레임 부드럽게, 찾기는 끝나는 즉시 다음 프레임
+let finder = null;
+try {
+  finder = new Worker('detect-worker.js');
+  finder.onmessage = e => { if (e.data.id === det.seq) onFound(e.data) };
+  finder.onerror = () => { finder = null; det.waiting = false };
+} catch(e){ finder = null }
 const sheetsOpen = () => !$('#gallery').classList.contains('hide') || !$('#viewer').classList.contains('hide') || !$('#editor').classList.contains('hide');
 function shrink(src, sw, sh, L){
   const s = Math.min(1, L / Math.max(sw, sh)), w = Math.max(8, Math.round(sw * s)), h = Math.max(8, Math.round(sh * s));
@@ -611,14 +618,41 @@ function refineOn(src, sw, sh, q){
   try { const { px, w, h } = shrink(src, sw, sh, 1400); return Detector.refine(px, w, h, q) } catch(e){ return q }
 }
 function loop(){
-  clearTimeout(det.timer);
-  det.timer = setTimeout(loop, det.gap || 110);
+  cancelAnimationFrame(det.raf);
+  det.raf = requestAnimationFrame(tick);
+}
+function tick(){
+  det.raf = requestAnimationFrame(tick);
   if (mode !== 'scan' || !stream || !video.videoWidth || document.hidden || sheetsOpen()) return;
+  ease();
+  const now = performance.now();
+  if (det.waiting && now - det.sent < 1500) return;
+  const { px, w, h } = shrink(video, video.videoWidth, video.videoHeight, 320);
+  det.sent = now; det.seq++;
+  if (finder){
+    det.waiting = true;
+    finder.postMessage({ id: det.seq, px: px.buffer, w, h, book: bookOn, prev: det.cur }, [px.buffer]);
+  } else {
+    // Worker를 못 쓰면 화면 스레드에서, 처리 시간에 맞춰 간격을 둠
+    if (now - det.lastMain < det.gap) return;
+    det.lastMain = now;
+    let r; try { r = Detector.detect(px, w, h, { book: bookOn, prev: det.cur }) } catch(e){ return }
+    det.gap = Math.max(60, Math.min(300, (performance.now() - now) * 2));
+    onFound(r);
+  }
+}
+// 화면 테두리: 찾은 위치(det.cur) 쪽으로 매 프레임 조금씩 따라감
+function ease(){
+  const t = det.cur;
+  if (!t){ if (det.show){ det.show = null; drawOverlay() } return }
+  if (!det.show || Math.max(...t.map((p, i) => dist(p, det.show[i]))) > .15) det.show = t.map(p => p.slice());
+  else det.show = det.show.map((p, i) => [p[0] + (t[i][0] - p[0]) * .35, p[1] + (t[i][1] - p[1]) * .35]);
+  drawOverlay();
+}
+function onFound(r){
+  det.waiting = false;
+  if (mode !== 'scan' || sheetsOpen()) return;
   const now = performance.now(), dt = Math.min(250, now - (det.t || now)); det.t = now;
-  let r;
-  try { r = detectOn(video, video.videoWidth, video.videoHeight, 320, bookOn, det.cur) } catch(e){ return }
-  // 느린 폰에서는 화면이 버벅이지 않게 간격을 늘림
-  const took = performance.now() - now; det.gap = Math.max(90, Math.min(300, took * 2.5));
   det.gray = r;
   if (r.q){
     det.lost = 0;
@@ -634,8 +668,7 @@ function loop(){
       const sp = findSpine(r.gray, r.w, r.h, det.cur);
       det.spine = det.spine && det.spine.along === sp.along ? { along: sp.along, s: det.spine.s * .6 + sp.s * .4 } : sp;
     }
-  } else if (++det.lost > 3){ det.cur = det.raw = det.sig = det.spine = null; det.stable = 0 }
-  drawOverlay();
+  } else if (++det.lost > 5){ det.cur = det.raw = det.sig = det.spine = null; det.stable = 0 }
 
   const fresh = det.sig && (!det.lastSig || sigDiff(det.sig, det.lastSig) > 9);
   if (!fresh) det.stable = 0;
@@ -653,17 +686,18 @@ function loop(){
 }
 function drawOverlay(){
   const ov = $('#ov');
-  if (mode !== 'scan' || !det.cur || !video.videoWidth){ ov.classList.add('hide'); return }
+  const Q = det.show || det.cur;
+  if (mode !== 'scan' || !Q || !video.videoWidth){ ov.classList.add('hide'); return }
   const W = ov.clientWidth || ov.parentNode.clientWidth, H = ov.clientHeight || ov.parentNode.clientHeight;
   const vw = video.videoWidth, vh = video.videoHeight, s = Math.min(W / vw, H / vh);
   const ox = (W - vw * s) / 2, oy = (H - vh * s) / 2;
   const px = ([x, y]) => [(ox + x * vw * s).toFixed(1), (oy + y * vh * s).toFixed(1)];
-  ov.querySelector('polygon').setAttribute('points', det.cur.map(p => px(p).join(',')).join(' '));
+  ov.querySelector('polygon').setAttribute('points', Q.map(p => px(p).join(',')).join(' '));
   const ln = ov.querySelector('line');
   if (bookOn && det.spine){
     const { along, s: t } = det.spine;
-    const a = px(along === 'x' ? quadPt(det.cur, t, 0) : quadPt(det.cur, 0, t));
-    const b = px(along === 'x' ? quadPt(det.cur, t, 1) : quadPt(det.cur, 1, t));
+    const a = px(along === 'x' ? quadPt(Q, t, 0) : quadPt(Q, 0, t));
+    const b = px(along === 'x' ? quadPt(Q, t, 1) : quadPt(Q, 1, t));
     ln.setAttribute('x1', a[0]); ln.setAttribute('y1', a[1]); ln.setAttribute('x2', b[0]); ln.setAttribute('y2', b[1]);
     ln.classList.remove('hide');
   } else ln.classList.add('hide');

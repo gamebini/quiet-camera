@@ -313,13 +313,15 @@ function score(q, S, opt){
   const area = polyArea(q) / (w*h);
   const cx = (q[0][0]+q[1][0]+q[2][0]+q[3][0]) / 4, cy = (q[0][1]+q[1][1]+q[2][1]+q[3][1]) / 4;
   const off = Math.max(2.5, S.min * .018);
-  let eSum = 0, eMin = 1, inS = 0, inQ = 0, outS = 0, nIO = 0, consSum = 0, brightSides = 0, cMin = 1e9, cSum = 0;
+  let eSum = 0, eMin = 1, inS = 0, inQ = 0, outS = 0, nIO = 0, consSum = 0, brightSides = 0, cMin = 1e9, cSum = 0, inMin = 1e9, chS = 0, pSum = 0;
+  const off2 = off * 2.2;
+  if (!S.ref) S.ref = brightRef(S.L);
   for (let k = 0; k < 4; k++){
     const a = q[k], b = q[(k+1) % 4], dx = b[0]-a[0], dy = b[1]-a[1], len = Math.hypot(dx, dy);
     let nx = dy / len, ny = -dx / len;
     if (((a[0]+b[0])/2 - cx)*nx + ((a[1]+b[1])/2 - cy)*ny < 0){ nx = -nx; ny = -ny }
     const m = Math.max(10, Math.min(80, len / 1.5 | 0));
-    let hit = 0, cnt = 0, pos = 0, neg = 0, sIn = 0, sOut = 0, sN = 0;
+    let hit = 0, cnt = 0, pos = 0, neg = 0, sIn = 0, sOut = 0, sN = 0, pp = 0, pN = 0;
     for (let s = 0; s < m; s++){
       const t = .06 + .88 * (s + .5) / m, px = a[0] + dx*t, py = a[1] + dy*t;
       cnt++;
@@ -335,12 +337,22 @@ function score(q, S, opt){
       if (li === li && lo2 === lo2){
         inS += li; inQ += li*li; outS += lo2; nIO++;
         sIn += li; sOut += lo2; sN++;
+        // 종이다움: 테두리 바로 안쪽(여백)의 색 진하기
+        const ia = at(S.A, w, h, px - nx*off2, py - ny*off2), ib = at(S.B, w, h, px - nx*off2, py - ny*off2), l2 = at(L, w, h, px - nx*off2, py - ny*off2);
+        if (ia === ia){
+          const ch = Math.sqrt(ia*ia + ib*ib); chS += ch; pN++;
+          // 흰색의 55% 이상 밝고 색이 거의 없으면 '종이 점' (그림자 진 종이 포함, 손·매트 제외)
+          if (l2 >= S.ref * .55 && ch < 24) pp++;
+        }
         if (li > lo2 + 4) pos++; else if (li < lo2 - 4) neg++;
       }
     }
     // 변마다 안팎 밝기 차이: 종이 안의 표 선은 양쪽이 다 종이라 차이가 작음
     const sc = sN ? Math.abs(sIn - sOut) / sN : 0;
     cSum += sc; if (sc < cMin) cMin = sc;
+    if (sN){ const im = sIn / sN; if (im < inMin) inMin = im }
+    // 변의 70% 이상이 종이 점이면 그 변은 종이 (손이 일부 가려도 괜찮음)
+    pSum += pN ? Math.min(1, pp / pN / .7) : 0;
     const f = hit / cnt;
     eSum += f; if (f < eMin) eMin = f;
     consSum += (Math.max(pos, neg) + 1) / (pos + neg + 2);
@@ -354,14 +366,19 @@ function score(q, S, opt){
   const unif = 1 - Math.min(1, inStd / 28);
   const shape = 1 - ang.reduce((s, a) => s + Math.abs(a - 90), 0) / 4 / 45;
   const cons = consSum / 4;
-  let total = edge * .38 + eMin * .14 + contrast * bright * .18 + cons * .08 + unif * .1 + shape * .04
-            + Math.sqrt(Math.min(1, area)) * (opt.book ? .22 : .1) + (brightSides === 4 ? .04 : 0);
+  // 종이다움: 가장 어두운 변의 안쪽 여백도 사진 속 밝은 쪽만큼 하얗고, 색이 없어야 함
+  // (종이 밑에 깔린 어두운 매트·책상·노트 테두리를 걸러냄)
+  const chroma = chS / Math.max(1, nIO);
+  // 그림자 진 종이(흰색의 60%쯤)도 종이로 인정, 어두운 매트(30% 이하)는 아님
+  const paper = pSum / 4;
+  let total = edge * .34 + eMin * .12 + contrast * bright * .16 + cons * .07 + unif * .08 + shape * .04
+            + paper * .16 + Math.sqrt(Math.min(1, area)) * (opt.book ? .2 : .08) + (brightSides === 4 ? .04 : 0);
   if (opt.prevPx){
     const dg = Math.hypot(w, h);
     const md = q.reduce((s, p, i) => s + Math.hypot(p[0] - opt.prevPx[i][0], p[1] - opt.prevPx[i][1]), 0) / 4 / dg;
     if (md < .04) total += .07 * (1 - md / .04);
   }
-  return { q, total, edge, eMin, contrast, unif, area, cMin };
+  return { q, total, edge, eMin, contrast, unif, area, cMin, paper, inMin, inM, outM, brightSides, chroma };
 }
 
 /* ---------- 5) 변 다듬기 (소수점 위치 + 가중 직선 맞춤) ---------- */
@@ -427,8 +444,17 @@ function refineQuad(q, S, band){
 
 /* ---------- 바깥에서 쓰는 함수 ---------- */
 function toGray(L){ const g = new Uint8Array(L.length); for (let i = 0; i < L.length; i++) g[i] = L[i]; return g }
+function brightRef(L){
+  // 사진에서 밝은 쪽(상위 8%) 밝기: 종이가 보통 여기에 해당
+  const hst = new Uint32Array(256);
+  for (let i = 0; i < L.length; i += 3) hst[Math.max(0, Math.min(255, L[i] | 0))]++;
+  let need = (L.length / 3) * .08, v = 255;
+  for (; v > 0; v--){ need -= hst[v]; if (need <= 0) break }
+  return Math.max(60, v);
+}
 function detect(px, w, h, opt = {}){
   const S = prepare(px, w, h);
+  S.ref = brightRef(S.L);
   edges(S);
   const lines = hough(S, 30);
   let cands = lineQuads(S, lines);
@@ -459,9 +485,10 @@ function detect(px, w, h, opt = {}){
     const top = best.total;
     for (let pass = 0; pass < 3; pass++){
       const inner = best;
+      // 바깥 후보는 안쪽 여백이 종이처럼 밝아야 함 (어두운 매트·책상 테두리는 제외)
       const cx = inner.q.reduce((s, p) => s + p[0], 0) / 4, cy = inner.q.reduce((s, p) => s + p[1], 0) / 4;
       const outer = scored.filter(s => s !== inner && s.area > inner.area * 1.2 && s.total >= top - .12 &&
-        s.eMin >= .4 && s.edge >= .6 && s.contrast >= Math.max(.25, inner.contrast * .7) && s.cMin >= inner.cMin * .6 && inQuad(s.q, cx, cy) && inner.q.filter(p => inQuad(s.q, p[0], p[1], 3)).length >= 3);
+        s.eMin >= .4 && s.edge >= .6 && s.contrast >= Math.max(.25, inner.contrast * .6) && s.cMin >= inner.cMin * .85 && s.paper >= Math.max(.6, Math.min(.85, inner.paper - .15)) && inQuad(s.q, cx, cy) && inner.q.filter(p => inQuad(s.q, p[0], p[1], 3)).length >= 3);
       if (!outer.length) break;
       best = outer.reduce((a, b) => b.total > a.total ? b : a);
     }
