@@ -1,5 +1,5 @@
 // 오프라인에서도 앱이 열리도록 기본 파일을 저장해 둠
-const C = 'quietcam-v1';
+const C = 'quietcam-v2';
 const FILES = ['./', 'index.html', 'manifest.webmanifest', 'icon-180.png', 'icon-512.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(C).then(c => c.addAll(FILES))); self.skipWaiting(); });
 self.addEventListener('activate', e => {
