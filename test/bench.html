@@ -1,0 +1,311 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>문서 인식 벤치마크</title>
+<style>
+body{margin:0;padding:16px;background:#fff;color:#111;font:14px/1.5 -apple-system,"Apple SD Gothic Neo","Noto Sans KR",sans-serif}
+h1{font-size:22px;margin:0 0 8px}
+table{border-collapse:collapse;margin:12px 0}td,th{border:1px solid #ccc;padding:4px 8px;text-align:right}th{background:#f3f3f3}td:first-child,th:first-child{text-align:left}
+#gal{display:flex;flex-wrap:wrap;gap:8px}#gal figure{margin:0;font-size:11px;width:200px}#gal canvas{width:200px;display:block}
+.good{color:#0a7d32;font-weight:700}.bad{color:#c1121f;font-weight:700}
+</style>
+</head>
+<body>
+<h1>문서 인식 벤치마크</h1>
+<p>정답 모서리를 아는 가상 촬영 장면에서 예전(v1)과 새(v2) 방식을 비교해요. 초록 = 정답, 빨강 = v2, 파랑 = v1.</p>
+<p><button id="run">다시 실행</button> 장면 수 <input id="n" type="number" value="20" style="width:60px"> (배경마다) · 시드 <input id="seed" type="number" value="7" style="width:60px"></p>
+<div id="out">준비 중…</div>
+<h2 style="font-size:16px">v2 실패 장면</h2>
+<div id="gal"></div>
+<script src="../detector.js"></script>
+<script src="v1.js"></script>
+<script>
+{
+let rnd;
+function seedRand(a){ rnd = () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296 } }
+const R = (a, b) => a + (b - a) * rnd();
+const pick = arr => arr[Math.floor(rnd() * arr.length)];
+const W = 960, H = 1280;
+
+/* ---------- 배경 ---------- */
+const BG = {
+  wood(x){
+    const base = [R(120, 200), R(80, 140), R(45, 90)];
+    const pw = R(70, 150), vert = rnd() < .5;
+    x.save(); x.translate(W/2, H/2); x.rotate(R(-.3, .3)); x.translate(-W, -H);
+    for (let p = 0; p < 2*W*2; p += pw){
+      const k = R(.8, 1.15);
+      x.fillStyle = `rgb(${base[0]*k},${base[1]*k},${base[2]*k})`;
+      vert ? x.fillRect(p, 0, pw, 4*H) : x.fillRect(0, p, 4*W, pw);
+      x.fillStyle = 'rgba(40,25,10,.5)';
+      vert ? x.fillRect(p, 0, 2, 4*H) : x.fillRect(0, p, 4*W, 2);
+      for (let g = 0; g < 25; g++){
+        x.strokeStyle = `rgba(60,35,15,${R(.05, .2)})`; x.lineWidth = R(.5, 2);
+        x.beginPath();
+        const o = p + R(0, pw);
+        if (vert){ x.moveTo(o, 0); x.bezierCurveTo(o + R(-8, 8), H, o + R(-8, 8), 2*H, o, 4*H) }
+        else { x.moveTo(0, o); x.bezierCurveTo(W, o + R(-8, 8), 2*W, o + R(-8, 8), 4*W, o) }
+        x.stroke();
+      }
+    }
+    x.restore();
+  },
+  tile(x){
+    const c = R(170, 225), sz = R(110, 240);
+    x.fillStyle = `rgb(${c},${c - R(0, 10)},${c - R(0, 20)})`; x.fillRect(0, 0, W, H);
+    x.save(); x.translate(W/2, H/2); x.rotate(R(-.4, .4)); x.translate(-W, -H);
+    for (let i = 0; i < 4*W; i += sz) for (let j = 0; j < 4*H; j += sz){
+      const k = R(.95, 1.05); x.fillStyle = `rgba(${c*k},${c*k},${c*k},1)`; x.fillRect(i + 2, j + 2, sz - 4, sz - 4);
+    }
+    x.fillStyle = `rgba(90,90,90,${R(.4, .8)})`;
+    for (let i = 0; i < 4*W; i += sz) x.fillRect(i - 2, 0, 4, 4*H);
+    for (let j = 0; j < 4*H; j += sz) x.fillRect(0, j - 2, 4*W, 4);
+    x.restore();
+  },
+  carpet(x){
+    const b = [R(80, 170), R(70, 150), R(60, 140)];
+    x.fillStyle = `rgb(${b})`; x.fillRect(0, 0, W, H);
+    for (let i = 0; i < 26000; i++){
+      const k = R(.7, 1.3); x.fillStyle = `rgba(${b[0]*k},${b[1]*k},${b[2]*k},.6)`;
+      x.fillRect(R(0, W), R(0, H), R(1, 4), R(1, 4));
+    }
+  },
+  whitedesk(x){
+    const c = R(205, 238); x.fillStyle = `rgb(${c},${c},${c - R(0, 8)})`; x.fillRect(0, 0, W, H);
+    for (let i = 0; i < 4000; i++){ x.fillStyle = `rgba(0,0,0,${R(0, .03)})`; x.fillRect(R(0, W), R(0, H), 3, 3) }
+  },
+  darkdesk(x){
+    const c = R(25, 70); x.fillStyle = `rgb(${c},${c * .95},${c * .9})`; x.fillRect(0, 0, W, H);
+    const g = x.createRadialGradient(R(0, W), R(0, H), 10, W/2, H/2, W);
+    g.addColorStop(0, 'rgba(255,255,255,.18)'); g.addColorStop(1, 'rgba(255,255,255,0)');
+    x.fillStyle = g; x.fillRect(0, 0, W, H);
+  },
+  rug(x){
+    x.fillStyle = `hsl(${R(0, 360)},40%,${R(30, 55)}%)`; x.fillRect(0, 0, W, H);
+    for (let i = 0; i < 90; i++){
+      x.fillStyle = `hsla(${R(0, 360)},${R(30, 70)}%,${R(25, 75)}%,.8)`;
+      x.save(); x.translate(R(0, W), R(0, H)); x.rotate(R(0, 3));
+      rnd() < .5 ? x.fillRect(-R(10, 80), -R(10, 80), R(20, 160), R(20, 160)) : (x.beginPath(), x.arc(0, 0, R(10, 70), 0, 7), x.fill());
+      x.restore();
+    }
+  },
+  marble(x){
+    const c = R(200, 235); x.fillStyle = `rgb(${c},${c},${c})`; x.fillRect(0, 0, W, H);
+    for (let i = 0; i < 40; i++){
+      x.strokeStyle = `rgba(100,100,110,${R(.1, .45)})`; x.lineWidth = R(1, 4);
+      x.beginPath(); x.moveTo(R(-200, W), R(-200, H));
+      x.bezierCurveTo(R(0, W), R(0, H), R(0, W), R(0, H), R(0, W + 200), R(0, H + 200)); x.stroke();
+    }
+  }
+};
+
+/* ---------- 종이 (학습지) ---------- */
+function paperTex(){
+  const c = document.createElement('canvas'); c.width = 700; c.height = 990;
+  const x = c.getContext('2d'), t = R(236, 255);
+  x.fillStyle = `rgb(${t},${t - R(0, 6)},${t - R(0, 14)})`; x.fillRect(0, 0, 700, 990);
+  x.fillStyle = '#222'; x.font = 'bold 34px sans-serif'; x.fillText('수학 학습지 ' + (1 + rnd()*9 | 0) + '단원', 60, 95);
+  x.font = '20px sans-serif';
+  let y = 150;
+  while (y < 900){
+    const r = rnd();
+    if (r < .12){ x.strokeStyle = '#333'; x.lineWidth = 2; const hh = R(80, 160); x.strokeRect(60, y, 580, hh); x.beginPath(); x.moveTo(60, y + hh/2); x.lineTo(640, y + hh/2); x.moveTo(350, y); x.lineTo(350, y + hh); x.stroke(); y += hh + 30 }
+    else if (r < .18){ x.fillStyle = '#888'; x.fillRect(60, y, R(150, 300), R(80, 140)); x.fillStyle = '#222'; y += 160 }
+    else { x.fillText(`${(y/40)|0}. 다음 식을 계산하시오: ${(rnd()*90)|0} × ${(rnd()*9)|0} = ______`, 60, y); y += 42 }
+  }
+  if (rnd() < .3){ x.fillStyle = '#c22'; x.font = 'bold 40px sans-serif'; x.fillText('✓ 98', 520, 120) }
+  return c;
+}
+// 원근 왜곡해서 그리기 (삼각형 조각)
+function coef(q){
+  const [[x0,y0],[x1,y1],[x2,y2],[x3,y3]] = q;
+  const dx1 = x1-x2, dx2 = x3-x2, dx3 = x0-x1+x2-x3, dy1 = y1-y2, dy2 = y3-y2, dy3 = y0-y1+y2-y3, det = dx1*dy2 - dx2*dy1;
+  const g = (dx3*dy2 - dx2*dy3) / det, h = (dx1*dy3 - dx3*dy1) / det;
+  return (u, v) => { const z = g*u + h*v + 1; return [(x1-x0+g*x1)*u/z + (x3-x0+h*x3)*v/z + x0/z, (y1-y0+g*y1)*u/z + (y3-y0+h*y3)*v/z + y0/z] };
+}
+function tri(x, img, s, d){
+  const [[sx0,sy0],[sx1,sy1],[sx2,sy2]] = s, [[dx0,dy0],[dx1,dy1],[dx2,dy2]] = d;
+  x.save(); x.beginPath();
+  const cx = (dx0+dx1+dx2)/3, cy = (dy0+dy1+dy2)/3, e = p => [p[0] + (p[0]-cx)*.02, p[1] + (p[1]-cy)*.02];
+  const D = d.map(e); x.moveTo(...D[0]); x.lineTo(...D[1]); x.lineTo(...D[2]); x.closePath(); x.clip();
+  const den = sx0*(sy1-sy2) + sx1*(sy2-sy0) + sx2*(sy0-sy1);
+  const a = (dx0*(sy1-sy2) + dx1*(sy2-sy0) + dx2*(sy0-sy1)) / den, b = (dy0*(sy1-sy2) + dy1*(sy2-sy0) + dy2*(sy0-sy1)) / den;
+  const c = (dx0*(sx2-sx1) + dx1*(sx0-sx2) + dx2*(sx1-sx0)) / den, dd = (dy0*(sx2-sx1) + dy1*(sx0-sx2) + dy2*(sx1-sx0)) / den;
+  const ee = (dx0*(sx1*sy2-sx2*sy1) + dx1*(sx2*sy0-sx0*sy2) + dx2*(sx0*sy1-sx1*sy0)) / den, f = (dy0*(sx1*sy2-sx2*sy1) + dy1*(sx2*sy0-sx0*sy2) + dy2*(sx0*sy1-sx1*sy0)) / den;
+  x.setTransform(a, b, c, dd, ee, f); x.drawImage(img, 0, 0); x.restore();
+}
+function drawWarp(x, img, q){
+  const H_ = coef(q), N = 14, iw = img.width, ih = img.height;
+  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++){
+    const u0 = i/N, u1 = (i+1)/N, v0 = j/N, v1 = (j+1)/N;
+    const s = [[u0*iw, v0*ih], [u1*iw, v0*ih], [u1*iw, v1*ih], [u0*iw, v1*ih]];
+    const d = [H_(u0, v0), H_(u1, v0), H_(u1, v1), H_(u0, v1)];
+    tri(x, img, [s[0], s[1], s[2]], [d[0], d[1], d[2]]);
+    tri(x, img, [s[0], s[2], s[3]], [d[0], d[2], d[3]]);
+  }
+}
+function randQuad(){
+  for (let tries = 0; tries < 200; tries++){
+    const area = R(.18, .62), hh = Math.sqrt(area * W * H / .707), ww = hh * .707;
+    const ang = R(-.5, .5), cx = R(W*.3, W*.7), cy = R(H*.3, H*.7);
+    const base = [[-ww/2, -hh/2], [ww/2, -hh/2], [ww/2, hh/2], [-ww/2, hh/2]];
+    const k = R(0, .14);
+    const q = base.map(([x, y]) => {
+      const jx = x + R(-k, k) * ww, jy = y + R(-k, k) * hh;
+      return [cx + jx*Math.cos(ang) - jy*Math.sin(ang), cy + jx*Math.sin(ang) + jy*Math.cos(ang)];
+    });
+    // 원근 느낌: 위쪽을 좁게
+    const ks = R(0, .18);
+    q[0][0] += (cx - q[0][0]) * ks; q[1][0] += (cx - q[1][0]) * ks;
+    if (q.every(([x, y]) => x > W*.02 && x < W*.98 && y > H*.02 && y < H*.98)) return q;
+  }
+  return [[200,200],[760,200],[760,1080],[200,1080]];
+}
+function hand(x, q){
+  const c = pick(q), ang = R(0, 6.28), sc = R(.8, 1.4);
+  x.save(); x.translate(c[0] + R(-60, 60), c[1] + R(-60, 60)); x.rotate(ang); x.scale(sc, sc);
+  x.fillStyle = `rgb(${R(190, 230)},${R(140, 175)},${R(110, 140)})`;
+  x.beginPath(); x.ellipse(0, 120, 90, 110, 0, 0, 7); x.fill();
+  for (let f = -1.5; f <= 1.5; f++){ x.beginPath(); x.ellipse(f * 38, -10, 17, 70, 0, 0, 7); x.fill() }
+  x.restore();
+}
+async function scene(kind){
+  const c = document.createElement('canvas'); c.width = W; c.height = H;
+  const x = c.getContext('2d');
+  BG[kind](x);
+  const q = randQuad();
+  // 종이 그림자 (살짝 떠 있음)
+  x.save(); x.filter = 'blur(6px)'; x.fillStyle = 'rgba(0,0,0,.25)'; x.beginPath(); q.forEach((p, i) => x[i ? 'lineTo' : 'moveTo'](p[0] + 4, p[1] + 6)); x.fill(); x.restore();
+  drawWarp(x, paperTex(), q);
+  const flags = [];
+  if (rnd() < .25){ hand(x, q); flags.push('손') }
+  if (rnd() < .4){ // 그림자
+    x.save(); x.globalCompositeOperation = 'multiply'; x.filter = `blur(${R(20, 60)}px)`;
+    x.fillStyle = `rgba(0,0,0,${R(.25, .5)})`; x.beginPath(); x.ellipse(R(0, W), R(0, H), R(150, 450), R(150, 450), R(0, 3), 0, 7); x.fill(); x.restore();
+    flags.push('그림자');
+  }
+  if (rnd() < .6){ // 조명 기울기
+    const g = x.createLinearGradient(R(0, W), 0, R(0, W), H);
+    g.addColorStop(0, `rgba(255,255,255,${R(0, .25)})`); g.addColorStop(1, `rgba(0,0,0,${R(0, .35)})`);
+    x.fillStyle = g; x.fillRect(0, 0, W, H); flags.push('조명');
+  }
+  // 노출 + 잡음
+  const d = x.getImageData(0, 0, W, H), p = d.data, ex = R(.85, 1.25), nz = R(2, 9);
+  for (let i = 0; i < p.length; i += 4){ const n = (rnd() - .5) * nz * 2; p[i] = p[i]*ex + n; p[i+1] = p[i+1]*ex + n; p[i+2] = p[i+2]*ex + n }
+  x.putImageData(d, 0, 0);
+  if (ex > 1.12) flags.push('밝게');
+  // 흔들림 + JPEG
+  const b = document.createElement('canvas'); b.width = W; b.height = H;
+  const bx = b.getContext('2d'); bx.filter = `blur(${R(0, 1.6).toFixed(2)}px)`; bx.drawImage(c, 0, 0);
+  const im = new Image(); im.src = b.toDataURL('image/jpeg', R(.6, .9)); await im.decode();
+  return { img: im, gt: q.map(([u, v]) => [u / W, v / H]), kind, flags };
+}
+
+/* ---------- 측정 ---------- */
+function inside(q, x, y){
+  let s = 0;
+  for (let i = 0; i < 4; i++){ const a = q[i], b = q[(i+1) % 4], cr = (b[0]-a[0])*(y-a[1]) - (b[1]-a[1])*(x-a[0]); if (cr === 0) continue; const t = cr > 0 ? 1 : -1; if (!s) s = t; else if (t !== s) return false }
+  return true;
+}
+function iou(a, b){
+  if (!a) return 0;
+  let I = 0, U = 0;
+  for (let j = 0; j < 160; j++) for (let i = 0; i < 120; i++){
+    const x = (i + .5) / 120, y = (j + .5) / 160, A = inside(a, x, y), B = inside(b, x, y);
+    if (A && B) I++; if (A || B) U++;
+  }
+  return U ? I / U : 0;
+}
+function cornerErr(a, b){ // 화면 대각선 대비 %
+  if (!a) return null;
+  const dg = Math.hypot(W, H);
+  return a.reduce((s, p, i) => s + Math.hypot((p[0] - b[i][0]) * W, (p[1] - b[i][1]) * H), 0) / 4 / dg * 100;
+}
+function small(img, L){
+  const s = L / Math.max(W, H), w = Math.round(W * s), h = Math.round(H * s);
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  const x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(img, 0, 0, w, h);
+  return { px: x.getImageData(0, 0, w, h).data, w, h };
+}
+function draw(sc, r1, r2){
+  const s = small(sc.img, 300), c = document.createElement('canvas'); c.width = s.w; c.height = s.h;
+  const x = c.getContext('2d'); x.drawImage(sc.img, 0, 0, s.w, s.h);
+  const poly = (q, col, wd) => { if (!q) return; x.strokeStyle = col; x.lineWidth = wd; x.beginPath(); q.forEach((p, i) => x[i ? 'lineTo' : 'moveTo'](p[0] * s.w, p[1] * s.h)); x.closePath(); x.stroke() };
+  poly(sc.gt, '#0c0', 4); poly(r1, '#06f', 2); poly(r2, '#f00', 2);
+  return c;
+}
+
+async function run(){
+  const N = +document.getElementById('n').value || 20;
+  seedRand(+(new URLSearchParams(location.search).get('seed')) || +document.getElementById('seed').value || 7);
+  const out = document.getElementById('out'), gal = document.getElementById('gal');
+  gal.innerHTML = '';
+  const kinds = Object.keys(BG), rows = {}, all = { v1: [], v2: [], t1: 0, t2: 0, e2: [], e2r: [] };
+  const fails = [];
+  for (const k of kinds) rows[k] = { v1: 0, v2: 0, v2r: 0, n: 0, iou1: 0, iou2: 0, w1: 0, w2: 0 };
+  let done = 0;
+  for (const k of kinds) for (let i = 0; i < N; i++){
+    const sc = await scene(k);
+    const a = small(sc.img, 220), b = small(sc.img, 320);
+    let t = performance.now();
+    const r1 = DetectorV1.findQuad(a.px, a.w, a.h, false).q;
+    all.t1 += performance.now() - t; t = performance.now();
+    const r2o = Detector.detect(b.px, b.w, b.h, {});
+    all.t2 += performance.now() - t;
+    let r2 = r2o.q;
+    // 찍을 때처럼 고해상도 다듬기
+    let r2r = r2;
+    if (r2){ const f = small(sc.img, 1200); r2r = Detector.refine(f.px, f.w, f.h, r2) }
+    const i1 = iou(r1, sc.gt), i2 = iou(r2r, sc.gt), row = rows[k];
+    row.n++; row.iou1 += i1; row.iou2 += i2;
+    if (i1 >= .9) row.v1++; else if (r1) row.w1++;
+    if (i2 < .9 && r2r) row.w2++;
+    if (iou(r2, sc.gt) >= .9) row.v2++;
+    if (i2 >= .9) row.v2r++;
+    if (i2 >= .9){ all.e2.push(cornerErr(r2, sc.gt)); all.e2r.push(cornerErr(r2r, sc.gt)) }
+    if (i2 < .9 && fails.length < 40){
+      // 진단: 정답 네모의 점수, 후보 중 정답에 가장 가까운 것
+      const T = Detector._t, S = T.prepare(b.px, b.w, b.h); T.edges(S);
+      const gtPx = sc.gt.map(([u, v]) => [u * b.w, v * b.h]);
+      const gs = T.score(gtPx, S, {}), lines = T.hough(S, 30), cq = T.lineQuads(S, lines);
+      let near = 0, nq = null;
+      for (const q of cq){ const v = iou(q.map(([x, y]) => [x / b.w, y / b.h]), sc.gt); if (v > near){ near = v; nq = q } }
+      let nInfo = null;
+      if (nq){
+        const ranked = cq.map(q => ({ q, k: T.quickEdge(q, S) })).filter(c => c.k.m > .2 && c.k.e > .35).sort((a, b) => (b.k.e + b.k.m) - (a.k.e + a.k.m));
+        const ns = T.score(nq, S, {}), qk = T.quickEdge(nq, S);
+        nInfo = { rank: ranked.findIndex(c => c.q === nq), of: ranked.length, quick: [+qk.e.toFixed(2), +qk.m.toFixed(2)], s: ns ? +ns.total.toFixed(2) : 'rejected', c: ns ? +ns.contrast.toFixed(2) : null };
+      }
+      fails.push({ sc, r1, r2: r2r, i2, dbg: r2o.debug, best: r2o.best, gt: gs && { total: +gs.total.toFixed(2), edge: +gs.edge.toFixed(2), eMin: +gs.eMin.toFixed(2), contrast: +gs.contrast.toFixed(2) }, nearCand: +near.toFixed(2), nInfo });
+    }
+    if (++done % 5 === 0){ out.textContent = `실행 중… ${done}/${kinds.length * N}`; await new Promise(r => setTimeout(r)) }
+  }
+  const pct = (a, n) => (100 * a / n).toFixed(0) + '%';
+  let tot = { n: 0, v1: 0, v2: 0, v2r: 0, w1: 0, w2: 0 };
+  let html = '<table><tr><th>배경</th><th>장면</th><th>v1 성공</th><th>v2 성공</th><th>v2 + 다듬기</th><th>v1 틀림</th><th>v2 틀림</th><th>v1 평균 IoU</th><th>v2 평균 IoU</th></tr>';
+  for (const k of kinds){
+    const r = rows[k]; tot.n += r.n; tot.v1 += r.v1; tot.v2 += r.v2; tot.v2r += r.v2r; tot.w1 += r.w1; tot.w2 += r.w2;
+    html += `<tr><td>${k}</td><td>${r.n}</td><td>${pct(r.v1, r.n)}</td><td>${pct(r.v2, r.n)}</td><td class="${r.v2r > r.v1 ? 'good' : r.v2r < r.v1 ? 'bad' : ''}">${pct(r.v2r, r.n)}</td><td>${r.w1}</td><td>${r.w2}</td><td>${(r.iou1 / r.n).toFixed(3)}</td><td>${(r.iou2 / r.n).toFixed(3)}</td></tr>`;
+  }
+  const avg = a => a.length ? (a.reduce((s, v) => s + v, 0) / a.length).toFixed(2) : '-';
+  html += `<tr><th>전체</th><th>${tot.n}</th><th>${pct(tot.v1, tot.n)}</th><th>${pct(tot.v2, tot.n)}</th><th>${pct(tot.v2r, tot.n)}</th><th>${tot.w1}</th><th>${tot.w2}</th><th></th><th></th></tr></table><p>틀림 = 네모를 냈지만 정답과 다름(잘못 자름). 못 찾음은 틀림에 안 셈.</p>`;
+  html += `<p>성공 = 정답과 겹침(IoU) 0.9 이상. 프레임당 시간: v1 ${(all.t1 / tot.n).toFixed(1)}ms · v2 ${(all.t2 / tot.n).toFixed(1)}ms (이 PC 기준).<br>
+  성공한 장면의 모서리 오차(화면 대각선 대비): 다듬기 전 ${avg(all.e2)}% → 고해상도 다듬기 후 ${avg(all.e2r)}%</p>`;
+  out.innerHTML = html;
+  window.__bench = { rows, tot, e2: avg(all.e2), e2r: avg(all.e2r), t1: all.t1 / tot.n, t2: all.t2 / tot.n,
+    fails: fails.map(f => ({ kind: f.sc.kind, flags: f.sc.flags.join(','), iou: +f.i2.toFixed(2), dbg: f.dbg, gt: f.gt, near: f.nearCand, nInfo: f.nInfo, best: f.best && { total: +f.best.total.toFixed(2), edge: +f.best.edge.toFixed(2), eMin: +f.best.eMin.toFixed(2), contrast: +f.best.contrast.toFixed(2), area: +f.best.area.toFixed(2) } })) };
+  for (const f of fails){
+    const fig = document.createElement('figure');
+    fig.appendChild(draw(f.sc, f.r1, f.r2));
+    fig.append(`${f.sc.kind} ${f.sc.flags.join(',')} IoU ${f.i2.toFixed(2)}`);
+    gal.appendChild(fig);
+  }
+}
+document.getElementById('run').onclick = run;
+run();
+}
+</script>
+</body>
+</html>
