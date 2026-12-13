@@ -1,0 +1,472 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<title>조용한 카메라</title>
+<meta name="description" content="찰칵 소리 없이 학습지를 찍는 아이폰용 무음 카메라">
+<meta name="theme-color" content="#000000">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="조용한 카메라">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-180.png">
+<link rel="manifest" href="manifest.webmanifest">
+<style>
+:root{--ac:#ff6b4a;--bar:rgba(0,0,0,.55);--line:rgba(255,255,255,.18);color-scheme:dark}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:#000;color:#fff;overflow:hidden;
+  font:16px/1.45 -apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Pretendard","Noto Sans KR",sans-serif;
+  -webkit-user-select:none;user-select:none;-webkit-touch-callout:none;overscroll-behavior:none}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
+button:focus-visible{outline:2px solid var(--ac);outline-offset:3px}
+.hide{display:none!important}
+
+/* camera */
+#cam{position:fixed;inset:0;display:flex;flex-direction:column}
+#stage{position:relative;flex:1;overflow:hidden;background:#000}
+#v{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;transition:filter .2s}
+#v.doc{filter:grayscale(1) contrast(1.45) brightness(1.12)}
+#flash{position:absolute;inset:0;background:#fff;opacity:0;pointer-events:none}
+#flash.on{animation:fl .22s ease-out}
+@keyframes fl{0%{opacity:.85}100%{opacity:0}}
+@media (prefers-reduced-motion:reduce){#flash.on{animation:none;opacity:0}#stage.blink{box-shadow:inset 0 0 0 6px #fff}}
+
+#top{position:absolute;left:0;right:0;top:0;display:flex;gap:8px;align-items:center;
+  padding:calc(env(safe-area-inset-top) + 10px) 14px 10px;background:linear-gradient(#000a,#0000)}
+.pill{height:38px;padding:0 14px;border-radius:19px;background:var(--bar);border:1px solid var(--line);
+  display:inline-flex;align-items:center;gap:6px;font-size:14px;font-weight:600;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
+.pill[aria-pressed=true]{background:#fff;color:#000;border-color:#fff}
+.pill svg{width:18px;height:18px}
+#res{margin-left:auto;font-size:12px;opacity:.7;font-variant-numeric:tabular-nums}
+#mute{position:absolute;left:50%;top:calc(env(safe-area-inset-top) + 58px);transform:translateX(-50%);
+  font-size:12px;padding:4px 10px;border-radius:12px;background:var(--bar);opacity:.85;white-space:nowrap}
+
+#bot{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;
+  padding:18px 28px calc(env(safe-area-inset-bottom) + 18px);background:#000}
+#thumb{width:56px;height:56px;border-radius:12px;border:2px solid #fff3;background:#1a1a1a center/cover no-repeat;position:relative;justify-self:start}
+#thumb b{position:absolute;right:-8px;top:-8px;min-width:22px;height:22px;padding:0 6px;border-radius:11px;background:var(--ac);
+  font-size:12px;line-height:22px;text-align:center}
+#thumb b:empty{display:none}
+#shutter{width:78px;height:78px;border-radius:50%;border:4px solid #fff;padding:5px;justify-self:center}
+#shutter i{display:block;width:100%;height:100%;border-radius:50%;background:#fff;transition:transform .08s}
+#shutter:active i{transform:scale(.88)}
+#shutter:disabled{opacity:.35}
+#zoom{justify-self:end;width:56px;height:56px;border-radius:50%;background:#1a1a1a;border:1px solid var(--line);font-weight:700;font-size:15px}
+
+/* messages */
+#msg{position:absolute;inset:0;display:grid;place-items:center;padding:28px;text-align:center}
+#msg div{max-width:340px}
+#msg h1{font-size:26px;line-height:1.2;margin:0 0 10px}
+#msg p{margin:0 0 18px;opacity:.8;font-size:15px}
+.btn{min-height:48px;padding:0 22px;border-radius:24px;background:var(--ac);color:#fff;font-weight:700;font-size:16px}
+.btn.ghost{background:#222;border:1px solid var(--line)}
+#tip{position:absolute;left:12px;right:12px;bottom:12px;display:flex;gap:10px;align-items:center;padding:12px 14px;border-radius:14px;
+  background:rgba(30,30,30,.92);font-size:13.5px;line-height:1.4;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
+#tip button{flex:none;width:32px;height:32px;border-radius:16px;background:#fff2;font-size:18px;line-height:1}
+#toast{position:fixed;left:50%;bottom:calc(env(safe-area-inset-bottom) + 130px);transform:translateX(-50%);padding:9px 16px;border-radius:20px;
+  background:rgba(40,40,40,.95);font-size:14px;opacity:0;transition:opacity .2s;pointer-events:none;z-index:50;white-space:nowrap}
+#toast.on{opacity:1}
+
+/* gallery + viewer */
+.sheet{position:fixed;inset:0;background:#0b0b0b;display:flex;flex-direction:column;z-index:10}
+.head{display:flex;align-items:center;gap:10px;padding:calc(env(safe-area-inset-top) + 8px) 12px 8px;border-bottom:1px solid #ffffff14}
+.head h2{flex:1;margin:0;font-size:17px;text-align:center}
+.head button{min-width:64px;height:44px;padding:0 10px;font-size:16px;color:var(--ac);font-weight:600}
+.head button:first-child{text-align:left}.head button:last-child{text-align:right}
+#grid{flex:1;overflow-y:auto;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:2px;align-content:start;-webkit-overflow-scrolling:touch}
+#grid button{position:relative;aspect-ratio:3/4;background:#1a1a1a center/cover no-repeat}
+#grid button.sel::after{content:"";position:absolute;inset:0;border:3px solid var(--ac);background:#ff6b4a33}
+#grid button span{position:absolute;right:6px;bottom:6px;width:24px;height:24px;border-radius:12px;border:2px solid #fff;background:#0004}
+#grid button.sel span{background:var(--ac) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M6 12.5l4 4 8-9' fill='none' stroke='%23fff' stroke-width='3'/%3E%3C/svg%3E") center/16px no-repeat}
+#empty{padding:60px 24px;text-align:center;opacity:.6}
+.foot{display:flex;justify-content:space-around;gap:6px;padding:8px 8px calc(env(safe-area-inset-bottom) + 8px);border-top:1px solid #ffffff14;background:#0b0b0b}
+.foot button{flex:1;min-height:52px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;font-size:12px;border-radius:12px}
+.foot button svg{width:24px;height:24px}
+.foot button:disabled{opacity:.3}
+.foot .del{color:#ff6b6b}
+
+#strip{flex:1;display:flex;overflow-x:auto;scrollbar-width:none;scroll-snap-type:x mandatory;-webkit-overflow-scrolling:touch;background:#000}
+#strip::-webkit-scrollbar{display:none}
+#strip figure{flex:0 0 100%;margin:0;scroll-snap-align:center;display:grid;place-items:center;padding:6px}
+#strip img{max-width:100%;max-height:100%;object-fit:contain;-webkit-touch-callout:default}
+</style>
+</head>
+<body>
+
+<main id="cam">
+  <section id="stage">
+    <video id="v" autoplay playsinline muted></video>
+    <div id="flash"></div>
+    <div id="top">
+      <button class="pill" id="docBtn" aria-pressed="false" title="흑백 고대비로 글씨를 또렷하게">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 3h9l4 4v14H6z"/><path d="M9 12h7M9 16h7M9 8h4"/></svg>문서 모드</button>
+      <button class="pill hide" id="torchBtn" aria-pressed="false" title="손전등">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M13 2L5 14h6l-1 8 8-12h-6z"/></svg>조명</button>
+      <span id="res"></span>
+    </div>
+    <div id="mute">무음 촬영</div>
+    <div id="msg">
+      <div>
+        <h1>조용한 카메라</h1>
+        <p id="msgText">찰칵 소리 없이 학습지를 찍어요.<br>카메라 권한을 허용해 주세요.</p>
+        <button class="btn" id="startBtn">카메라 켜기</button>
+      </div>
+    </div>
+    <div id="tip" class="hide">
+      <span style="flex:1">Safari의 <b>공유</b> → <b>홈 화면에 추가</b>를 누르면 앱처럼 바로 열 수 있어요.</span>
+      <button id="tipX" aria-label="닫기">×</button>
+    </div>
+  </section>
+  <nav id="bot">
+    <button id="thumb" aria-label="찍은 사진 보기"><b id="count"></b></button>
+    <button id="shutter" aria-label="촬영" disabled><i></i></button>
+    <button id="zoom" class="hide" aria-label="확대 배율">1×</button>
+  </nav>
+</main>
+
+<section id="gallery" class="sheet hide" aria-label="찍은 사진">
+  <header class="head">
+    <button id="gClose">닫기</button>
+    <h2 id="gTitle">사진</h2>
+    <button id="gSel">선택</button>
+  </header>
+  <div id="grid"></div>
+  <div id="empty" class="hide">아직 찍은 사진이 없어요.</div>
+  <footer class="foot hide" id="gFoot">
+    <button id="gShare" disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3v12M7 8l5-5 5 5M5 13v7h14v-7"/></svg>공유·저장</button>
+    <button id="gAll">전체 선택</button>
+    <button id="gDel" class="del" disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg>삭제</button>
+  </footer>
+</section>
+
+<section id="viewer" class="sheet hide" aria-label="사진 보기">
+  <header class="head">
+    <button id="vClose">닫기</button>
+    <h2 id="vTitle"></h2>
+    <button id="vCam">촬영</button>
+  </header>
+  <div id="strip"></div>
+  <footer class="foot">
+    <button id="vShare"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3v12M7 8l5-5 5 5M5 13v7h14v-7"/></svg>공유·저장</button>
+    <button id="vCopy"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V4H4v12h4"/></svg>복사</button>
+    <button id="vDel" class="del"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg>삭제</button>
+  </footer>
+</section>
+
+<div id="toast" role="status"></div>
+
+<script>
+{
+const $ = s => document.querySelector(s);
+const video = $('#v'), shutter = $('#shutter'), msg = $('#msg'), msgText = $('#msgText');
+const store = {
+  get(k){ try { return localStorage.getItem(k) } catch(e){ return null } },
+  set(k,v){ try { localStorage.setItem(k,v) } catch(e){} }
+};
+
+/* ---------- photo storage (IndexedDB) ---------- */
+const dbp = new Promise((res, rej) => {
+  try {
+    const r = indexedDB.open('quietcam', 1);
+    r.onupgradeneeded = () => r.result.createObjectStore('p', { keyPath: 'id' });
+    r.onsuccess = () => res(r.result);
+    r.onerror = () => rej(r.error);
+  } catch(e){ rej(e) }
+});
+dbp.catch(() => {});
+function idb(mode, fn){
+  return dbp.then(db => new Promise((res, rej) => {
+    const t = db.transaction('p', mode), req = fn(t.objectStore('p'));
+    t.oncomplete = () => res(req && req.result);
+    t.onerror = () => rej(t.error);
+  }));
+}
+
+const photos = []; // newest first: {id, blob, url, file}
+function wrap(rec){
+  const name = 'quietcam-' + stamp(new Date(rec.id)) + '.jpg';
+  return { id: rec.id, blob: rec.blob, url: URL.createObjectURL(rec.blob),
+           file: new File([rec.blob], name, { type: 'image/jpeg' }) };
+}
+function stamp(d){
+  const p = n => String(n).padStart(2, '0');
+  return d.getFullYear() + p(d.getMonth()+1) + p(d.getDate()) + '-' + p(d.getHours()) + p(d.getMinutes()) + p(d.getSeconds()) + '-' + String(d.getMilliseconds()).padStart(3,'0');
+}
+async function loadPhotos(){
+  try {
+    const all = await idb('readonly', s => s.getAll());
+    (all || []).sort((a, b) => b.id - a.id).forEach(r => photos.push(wrap(r)));
+  } catch(e){}
+  updateThumb();
+}
+async function addPhoto(blob){
+  let id = Date.now();
+  while (photos.some(p => p.id === id)) id++;
+  const p = wrap({ id, blob });
+  photos.unshift(p);
+  updateThumb();
+  try { await idb('readwrite', s => s.put({ id, blob })) } catch(e){ toast('저장 공간이 부족해 이 사진은 앱을 닫으면 사라져요') }
+}
+async function removePhotos(ids){
+  for (const id of ids){
+    const i = photos.findIndex(p => p.id === id);
+    if (i > -1){ URL.revokeObjectURL(photos[i].url); photos.splice(i, 1) }
+    try { await idb('readwrite', s => s.delete(id)) } catch(e){}
+  }
+  updateThumb();
+}
+function updateThumb(){
+  const t = $('#thumb');
+  t.style.backgroundImage = photos[0] ? `url("${photos[0].url}")` : '';
+  $('#count').textContent = photos.length ? String(photos.length) : '';
+}
+
+/* ---------- camera ---------- */
+let stream = null, track = null, zooms = [1], zi = 0, torch = false;
+let doc = store.get('doc') === '1';
+const docBtn = $('#docBtn'), torchBtn = $('#torchBtn'), zoomBtn = $('#zoom');
+function setDoc(on){ doc = on; docBtn.setAttribute('aria-pressed', on); video.classList.toggle('doc', on); store.set('doc', on ? '1' : '0') }
+setDoc(doc);
+
+function stopCam(){
+  if (stream) stream.getTracks().forEach(t => t.stop());
+  stream = track = null;
+  shutter.disabled = true;
+}
+async function startCam(){
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia){
+    return fail(location.protocol === 'https:' || location.hostname === 'localhost'
+      ? '이 브라우저는 카메라를 지원하지 않아요. 아이폰 Safari로 열어 주세요.'
+      : '카메라는 https:// 주소에서만 켜져요. 안내서대로 웹에 올린 주소로 열어 주세요.');
+  }
+  stopCam();
+  // 학습지는 4:3에 가까워서 4:3 고해상도부터 시도
+  const tries = [
+    { width: { ideal: 4032 }, height: { ideal: 3024 } },
+    { width: { ideal: 1920 }, height: { ideal: 1440 } },
+    {}
+  ];
+  let err;
+  for (const size of tries){
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, ...size } });
+      break;
+    } catch(e){ err = e; if (e.name === 'NotAllowedError' || e.name === 'SecurityError') break }
+  }
+  if (!stream){
+    return fail(err && err.name === 'NotAllowedError'
+      ? '카메라 권한이 꺼져 있어요. 설정 → 앱 → Safari → 카메라를 "허용"으로 바꾼 뒤 다시 눌러 주세요.'
+      : '카메라를 켤 수 없어요. 다른 앱이 카메라를 쓰고 있는지 확인해 주세요.');
+  }
+  track = stream.getVideoTracks()[0];
+  video.srcObject = stream;
+  try { await video.play() } catch(e){}
+  msg.classList.add('hide');
+  shutter.disabled = false;
+  setupControls();
+}
+function fail(text){
+  msgText.textContent = text;
+  $('#startBtn').textContent = '다시 시도';
+  msg.classList.remove('hide');
+}
+function setupControls(){
+  const caps = (track.getCapabilities && track.getCapabilities()) || {};
+  torch = false;
+  torchBtn.setAttribute('aria-pressed', 'false');
+  torchBtn.classList.toggle('hide', !caps.torch);
+  if (caps.zoom && caps.zoom.max > caps.zoom.min){
+    const lo = caps.zoom.min, hi = caps.zoom.max;
+    zooms = [1, 2, 3].filter(z => z >= lo && z <= hi);
+    if (!zooms.length) zooms = [lo];
+    zi = 0; zoomBtn.textContent = zooms[0] + '×';
+    zoomBtn.classList.toggle('hide', zooms.length < 2);
+    applyZoom();
+  } else zoomBtn.classList.add('hide');
+  video.addEventListener('loadedmetadata', showRes, { once: true });
+  showRes();
+}
+function showRes(){
+  const w = video.videoWidth, h = video.videoHeight;
+  $('#res').textContent = w ? `${w}×${h}` : '';
+}
+function applyZoom(){ if (track) track.applyConstraints({ advanced: [{ zoom: zooms[zi] }] }).catch(() => {}) }
+
+/* ---------- capture (silent: copy the live frame to a canvas) ---------- */
+let busy = 0;
+function capture(){
+  const w = video.videoWidth, h = video.videoHeight;
+  if (!w || busy > 3) return;
+  busy++;
+  const c = document.createElement('canvas');
+  c.width = w; c.height = h;
+  const ctx = c.getContext('2d', { willReadFrequently: doc });
+  ctx.drawImage(video, 0, 0, w, h);
+  blink();
+  if (doc) enhance(ctx, w, h);
+  c.toBlob(b => {
+    busy--;
+    c.width = c.height = 0;
+    if (b) addPhoto(b); else toast('사진을 만들지 못했어요');
+  }, 'image/jpeg', 0.92);
+}
+function blink(){
+  const f = $('#flash'), s = $('#stage');
+  f.classList.remove('on'); void f.offsetWidth; f.classList.add('on');
+  s.classList.add('blink'); setTimeout(() => s.classList.remove('blink'), 150);
+}
+// 문서 모드: 흑백 + 종이는 하얗게, 글씨는 진하게 (밝기 분포를 늘려줌)
+function enhance(ctx, w, h){
+  const img = ctx.getImageData(0, 0, w, h), d = img.data, n = d.length;
+  const hist = new Uint32Array(256);
+  let cnt = 0;
+  for (let i = 0; i < n; i += 4 * 7){
+    hist[(d[i] * 77 + d[i+1] * 150 + d[i+2] * 29) >> 8]++; cnt++;
+  }
+  const pct = q => { let a = 0, t = cnt * q; for (let v = 0; v < 256; v++){ a += hist[v]; if (a >= t) return v } return 255 };
+  const lo = pct(0.01), hi = Math.max(lo + 40, pct(0.97) * 0.94);
+  const lut = new Uint8ClampedArray(256);
+  for (let v = 0; v < 256; v++){
+    const x = Math.min(1, Math.max(0, (v - lo) / (hi - lo)));
+    lut[v] = Math.round(255 * Math.pow(x, 1.35));
+  }
+  for (let i = 0; i < n; i += 4){
+    const y = lut[(d[i] * 77 + d[i+1] * 150 + d[i+2] * 29) >> 8];
+    d[i] = d[i+1] = d[i+2] = y;
+  }
+  ctx.putImageData(img, 0, 0);
+}
+
+/* ---------- sharing ---------- */
+async function share(list){
+  const files = list.map(p => p.file);
+  if (navigator.canShare && navigator.canShare({ files })){
+    try { await navigator.share({ files }); return }
+    catch(e){ if (e.name === 'AbortError') return }
+  }
+  // 공유를 못 쓰면 파일로 내려받기
+  list.forEach(p => { const a = document.createElement('a'); a.href = p.url; a.download = p.file.name; a.click() });
+}
+function copyImage(p){
+  if (!navigator.clipboard || !window.ClipboardItem) return toast('이 브라우저는 이미지 복사를 지원하지 않아요');
+  const png = new Promise((res, rej) => {
+    const im = new Image();
+    im.onload = () => {
+      const c = document.createElement('canvas');
+      c.width = im.naturalWidth; c.height = im.naturalHeight;
+      c.getContext('2d').drawImage(im, 0, 0);
+      c.toBlob(b => b ? res(b) : rej(new Error('png')), 'image/png');
+    };
+    im.onerror = rej;
+    im.src = p.url;
+  });
+  navigator.clipboard.write([new ClipboardItem({ 'image/png': png })])
+    .then(() => toast('복사했어요. 채팅창에 붙여넣기 하세요'))
+    .catch(() => toast('복사하지 못했어요. 공유·저장을 써 주세요'));
+}
+
+/* ---------- gallery ---------- */
+const gallery = $('#gallery'), grid = $('#grid');
+let selecting = false;
+const sel = new Set();
+function openGallery(){ selecting = false; sel.clear(); renderGrid(); gallery.classList.remove('hide') }
+function renderGrid(){
+  $('#gTitle').textContent = selecting ? (sel.size ? `${sel.size}장 선택` : '사진 선택') : `사진 ${photos.length}장`;
+  $('#gSel').textContent = selecting ? '취소' : '선택';
+  $('#gSel').classList.toggle('hide', !photos.length);
+  $('#empty').classList.toggle('hide', photos.length > 0);
+  $('#gFoot').classList.toggle('hide', !selecting);
+  $('#gShare').disabled = $('#gDel').disabled = !sel.size;
+  $('#gAll').textContent = sel.size === photos.length && photos.length ? '선택 해제' : '전체 선택';
+  grid.innerHTML = photos.map((p, i) =>
+    `<button data-i="${i}" class="${sel.has(p.id) ? 'sel' : ''}" aria-label="사진 ${i + 1}" style="background-image:url('${p.url}')">${selecting ? '<span></span>' : ''}</button>`
+  ).join('');
+}
+grid.addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  const i = +b.dataset.i, p = photos[i];
+  if (selecting){ sel.has(p.id) ? sel.delete(p.id) : sel.add(p.id); renderGrid() }
+  else openViewer(i);
+});
+$('#gClose').onclick = () => gallery.classList.add('hide');
+$('#gSel').onclick = () => { selecting = !selecting; sel.clear(); renderGrid() };
+$('#gAll').onclick = () => {
+  if (sel.size === photos.length) sel.clear(); else photos.forEach(p => sel.add(p.id));
+  renderGrid();
+};
+$('#gShare').onclick = () => share(photos.filter(p => sel.has(p.id)));
+$('#gDel').onclick = async () => {
+  if (!confirm(`사진 ${sel.size}장을 지울까요? 되돌릴 수 없어요.`)) return;
+  await removePhotos([...sel]); sel.clear(); selecting = photos.length > 0 && selecting; renderGrid();
+};
+
+/* ---------- viewer ---------- */
+const viewer = $('#viewer'), strip = $('#strip');
+let vi = 0;
+function openViewer(i){
+  strip.innerHTML = photos.map((p, k) => `<figure><img src="${p.url}" alt="사진 ${k + 1}"></figure>`).join('');
+  viewer.classList.remove('hide');
+  vi = i; setVTitle();
+  requestAnimationFrame(() => { strip.scrollLeft = i * strip.clientWidth });
+}
+function setVTitle(){ $('#vTitle').textContent = photos.length ? `${vi + 1} / ${photos.length}` : '' }
+strip.addEventListener('scroll', () => {
+  const i = Math.round(strip.scrollLeft / Math.max(1, strip.clientWidth));
+  if (i !== vi && i >= 0 && i < photos.length){ vi = i; setVTitle() }
+}, { passive: true });
+function closeViewer(){ viewer.classList.add('hide'); strip.innerHTML = ''; if (!gallery.classList.contains('hide')) renderGrid() }
+$('#vClose').onclick = closeViewer;
+$('#vCam').onclick = () => { closeViewer(); gallery.classList.add('hide') };
+$('#vShare').onclick = () => photos[vi] && share([photos[vi]]);
+$('#vCopy').onclick = () => photos[vi] && copyImage(photos[vi]);
+$('#vDel').onclick = async () => {
+  if (!photos[vi] || !confirm('이 사진을 지울까요? 되돌릴 수 없어요.')) return;
+  await removePhotos([photos[vi].id]);
+  if (!photos.length) return closeViewer();
+  openViewer(Math.min(vi, photos.length - 1));
+};
+document.addEventListener('keydown', e => {
+  if (!viewer.classList.contains('hide')){
+    if (e.key === 'ArrowRight') strip.scrollBy({ left: strip.clientWidth, behavior: 'smooth' });
+    if (e.key === 'ArrowLeft') strip.scrollBy({ left: -strip.clientWidth, behavior: 'smooth' });
+    if (e.key === 'Escape') closeViewer();
+  } else if (gallery.classList.contains('hide') && (e.key === ' ' || e.key === 'Enter') && e.target === document.body){
+    e.preventDefault(); capture();
+  }
+});
+
+/* ---------- misc ---------- */
+let tt;
+function toast(t){ const el = $('#toast'); el.textContent = t; el.classList.add('on'); clearTimeout(tt); tt = setTimeout(() => el.classList.remove('on'), 2400) }
+
+shutter.onclick = capture;
+$('#thumb').onclick = openGallery;
+$('#startBtn').onclick = startCam;
+docBtn.onclick = () => { setDoc(!doc); toast(doc ? '문서 모드: 흑백으로 글씨를 또렷하게' : '컬러 모드') };
+torchBtn.onclick = () => {
+  torch = !torch; torchBtn.setAttribute('aria-pressed', torch);
+  track && track.applyConstraints({ advanced: [{ torch }] }).catch(() => { torch = false; torchBtn.setAttribute('aria-pressed', 'false') });
+};
+zoomBtn.onclick = () => { zi = (zi + 1) % zooms.length; zoomBtn.textContent = zooms[zi] + '×'; applyZoom() };
+
+// 화면을 벗어나면 카메라를 끄고, 돌아오면 다시 켜기 (배터리 절약)
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) stopCam();
+  else if (msg.classList.contains('hide')) startCam();
+});
+
+const standalone = navigator.standalone || matchMedia('(display-mode: standalone)').matches;
+const ios = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+if (ios && !standalone && store.get('tip') !== 'x') $('#tip').classList.remove('hide');
+$('#tipX').onclick = () => { $('#tip').classList.add('hide'); store.set('tip', 'x') };
+
+if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+
+loadPhotos();
+startCam();
+}
+</script>
+</body>
+</html>
